@@ -611,7 +611,7 @@ All rights reserved.
 
 First edition
 This book was professionally typeset on Meridian.
-Find out more at meridian.com
+Find out more at trymeridianwriter.com
 
 CONTENTS
 ----------------------------------------
@@ -765,7 +765,7 @@ CONTENTS
         <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">First edition</p>
         <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt; color: #555; font-size: 9pt;">
             This book was professionally typeset on Meridian.<br/>
-            Find out more at meridian.com
+            Find out more at trymeridianwriter.com
         </p>
     </div>
 
@@ -832,7 +832,7 @@ CONTENTS
             rtf += `\\pard\\qc\\f0\\fs54\\b ${rtfText(bookName)}\\b0\\par\\fs28 ${ornamentText ? `${rtfText(ornamentText)}\\par ` : ''}by ${rtfText(author)}\\par\\page\n`;
 
             // Copyright page
-            rtf += `\\pard\\qc\\f0\\fs20 Copyright \\u169? ${new Date().getFullYear()} by ${rtfText(author)}\\par\\par All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means without permission.\\par\\par First edition\\par\\par This book was professionally typeset on Meridian.\\par Find out more at meridian.com\\par\\page\n`;
+            rtf += `\\pard\\qc\\f0\\fs20 Copyright \\u169? ${new Date().getFullYear()} by ${rtfText(author)}\\par\\par All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means without permission.\\par\\par First edition\\par\\par This book was professionally typeset on Meridian.\\par Find out more at trymeridianwriter.com\\par\\page\n`;
 
             // Contents page
             rtf += `\\pard\\qc\\f0\\fs36\\b Contents\\b0\\par\\par `;
@@ -1053,7 +1053,7 @@ CONTENTS
         <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">First edition</p>
         <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt; color: #555; font-size: 9pt;">
             This book was professionally typeset on Meridian.<br/>
-            Find out more at meridian.com
+            Find out more at trymeridianwriter.com
         </p>
     </div>
     
@@ -1282,7 +1282,7 @@ CONTENTS
     <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">First edition</p>
     <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt; color: #555; font-size: 9pt;">
         This book was professionally typeset on Meridian.<br/>
-        Find out more at <a href="https://namle5696.gumroad.com/l/zmdin" style="color: #4f46e5; text-decoration: none;">meridian.com</a>
+        Find out more at <a href="https://trymeridianwriter.com" style="color: inherit; text-decoration: none;">trymeridianwriter.com</a>
     </p>
 </div>
 
@@ -1543,7 +1543,7 @@ p:first-of-type { text-indent: 0; }
         <p style="text-indent: 0; text-align: center;">First edition</p>
         <p style="text-indent: 0; text-align: center; margin-top: 30px; color: #555;">
             This book was professionally typeset on Meridian.<br/>
-            Find out more at meridian.com
+            Find out more at trymeridianwriter.com
         </p>
     </div>
 </body>

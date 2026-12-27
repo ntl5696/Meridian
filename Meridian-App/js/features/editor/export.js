@@ -283,7 +283,7 @@ p { margin-bottom: 0.8em; text-indent: 1.5em; line-height: 1.5; }`);
         <dc:title>${escapeXml(titleText)}</dc:title>
         <dc:identifier id="BookID">urn:uuid:flowstate-epub-${Date.now()}</dc:identifier>
         <dc:language>en</dc:language>
-        <dc:creator opf:role="aut">FlowState Writer</dc:creator>
+        <dc:creator opf:role="aut">Meridian Writer</dc:creator>
     </metadata>
     <manifest>
         <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
