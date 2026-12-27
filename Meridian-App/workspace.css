@@ -62,7 +62,7 @@ body[data-view="results"] #inspector-resizer { display: none; }
   color: var(--text-secondary); cursor: pointer;
 }
 .icon-button:hover { background: var(--bg-secondary); color: var(--text-primary); }
-.icon-button[aria-pressed="true"], .icon-button.active { color: var(--primary); }
+.icon-button[aria-pressed="true"], .icon-button.active { background: var(--bg-secondary); color: var(--primary); }
 .icon-button svg { width: 17px; height: 17px; }
 
 .view-switch { display: flex; padding: 3px; gap: 2px; background: var(--bg-secondary); border-radius: 8px; }
@@ -85,7 +85,7 @@ body[data-view="results"] #inspector-resizer { display: none; }
 .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
 .btn-lg { padding: 10px 16px; font-size: 0.9rem; border-radius: 6px; }
 button:disabled { opacity: 0.5; cursor: default; }
-.link-btn { background: none; border: 0; color: var(--primary); cursor: pointer; font-size: 0.84rem; padding: 6px 0; }
+.link-btn { background: none; border: 0; color: var(--primary); cursor: pointer; font-size: 0.84rem; padding: 6px 0; text-decoration: underline; text-underline-offset: 3px; }
 .link-btn.danger { color: var(--danger); }
 
 .field, .custom-select, .rename-input {
@@ -234,7 +234,7 @@ body[data-mode="write"] .planning-pane { display: none; }
 .rich-text-editor:focus-visible { outline: none; }
 .rich-text-editor:empty::before { font-style: normal; font-weight: 400; }
 ::highlight(find) { background: color-mix(in srgb, var(--warning) 40%, transparent); }
-::highlight(find-current) { background: var(--warning); color: #1b1503; }
+::highlight(find-current) { background: var(--primary); color: var(--on-primary); }
 
 .no-doc .editor-scroll, .no-doc .rich-text-toolbar { display: none; }
 .empty-doc { display: none; }

@@ -11,8 +11,8 @@ $('theme-toggle').addEventListener('click', () => {
 if (/mac/i.test(navigator.platform)) {
     const mac = document.querySelector('.actions [data-platform="mac"]');
     const windows = document.querySelector('.actions [data-platform="windows"]');
-    mac.classList.replace('ghost', 'light');
-    windows.classList.replace('light', 'ghost');
+    mac.classList.replace('ghost', 'solid');
+    windows.classList.replace('solid', 'ghost');
     mac.parentElement.prepend(mac);
 }
 

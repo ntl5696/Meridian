@@ -13,7 +13,7 @@ function createWindow () {
     height: 860,
     minWidth: 860,
     minHeight: 560,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191b' : '#ffffff',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#121212' : '#ffffff',
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       nodeIntegration: false,
