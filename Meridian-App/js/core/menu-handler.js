@@ -1,180 +1,108 @@
 window.FS = window.FS || {};
 
+// Every command in the app, by name. The native menu, the command palette and
+// (outside Electron) keyboard shortcuts all go through here.
+window.FS.actions = {
+    'new-project': () => window.FS.workspaces.createWorkspace(),
+    'open-project': () => document.getElementById('file-import-workspace').click(),
+    'close-project': () => window.FS.ui.goHome(),
+    'save-backup': () => window.FS.workspaces.backupBook(),
+    'save-as': () => window.FS.workspaces.backupBook(),
+    'show-files': () => window.FS.storage.reveal(window.FS.state.activeWorkspaceId),
+    'compile-manuscript': () => window.FS.compileUI.openCompileModal(),
+    'export-manuscript-pdf': () => window.FS.compileUI.openCompileModal('pdf'),
+
+    'new-file': () => window.FS.sidebar.createNewDocument(window.FS.sidebar.currentFolderId()),
+    'new-folder': () => window.FS.sidebar.createNewFolder(),
+    'rename-active-file': () => window.FS.withDocument(id => window.FS.sidebar.triggerRenameItem(id, false)),
+    'delete-active-file': () => window.FS.withDocument(id => window.FS.sidebar.deleteDocument(id)),
+    'take-snapshot': () => window.FS.withDocument(id => window.FS.inspector.takeSnapshot(id)),
+    'show-document-stats': () => window.FS.editor.showDocumentStatistics(),
+
+    'find-and-replace': () => window.FS.find.open(),
+    'search-project': () => {
+        window.FS.ui.toggleSidebar(false);
+        window.FS.dom.sidebarSearchInput.focus();
+        window.FS.dom.sidebarSearchInput.select();
+    },
+    'quick-open': () => window.FS.palette.open(),
+    'insert-datetime': () => window.FS.withDocument(() => {
+        if (window.FS.state.mode !== 'write') return;
+        window.FS.dom.editorTextarea.focus();
+        document.execCommand('insertText', false, new Date().toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' }));
+    }),
+    'clear-document-text': () => window.FS.withDocument(async (id) => {
+        const { ui, snapshots, editor, storage, sidebar } = window.FS;
+        const ok = await ui.dialog({
+            title: 'Clear all text in this document?',
+            body: 'The current text is saved as a snapshot first, so you can bring it back.',
+            confirmLabel: 'Clear text', danger: true
+        });
+        if (!ok) return;
+        editor.autoSaveActiveDocument();
+        try {
+            await snapshots.take(id, 'Before clearing');
+        } catch (e) {
+            return ui.toast('Nothing was cleared: the text could not be backed up first.', { danger: true });
+        }
+        editor.loadContent(storage.updateDocument(id, { content: '', words: 0 }));
+        sidebar.refreshAll();
+    }),
+
+    'view-write': () => window.FS.sidebar.showMode('write'),
+    'view-cork': () => window.FS.sidebar.showMode('cork'),
+    'view-outline': () => window.FS.sidebar.showMode('outline'),
+    'view-manuscript': () => window.FS.sidebar.showMode('manuscript'),
+    'toggle-focus': () => window.FS.ui.toggleComposition(),
+    'toggle-typewriter-scroll': () => document.getElementById('btn-typewriter-scroll').click(),
+    'toggle-left-sidebar': () => window.FS.ui.toggleSidebar(!window.FS.state.sidebarCollapsed),
+    'toggle-right-sidebar': () => window.FS.ui.flipInspector(),
+    'toggle-calendar-stats': () => {
+        if (window.FS.dom.modals.calendar.classList.contains('active')) window.FS.ui.closeModal('calendar');
+        else window.FS.dom.btnCalendarStats.click();
+    }
+};
+['light', 'paper', 'dark'].forEach(t => {
+    window.FS.actions['theme-' + t] = () => {
+        window.FS.ui.applyTheme(t);
+        window.FS.settings.saveAppSettings();
+    };
+});
+['md', 'txt', 'html', 'rtf', 'docx', 'epub', 'pdf'].forEach(f => {
+    window.FS.actions['download-document-' + f] = () => window.FS.withDocument(() => window.FS.editor.downloadCurrentDocument(f));
+});
+
+window.FS.withDocument = function(fn) {
+    if (window.FS.state.activeDocId) return fn(window.FS.state.activeDocId);
+    window.FS.ui.toast('Open a document first.');
+};
+
+window.FS.runAction = function(name) {
+    // On the project list only these make sense; everything else needs a project.
+    const anywhere = /^(new-project|open-project|theme-|show-files|toggle-calendar-stats)/;
+    if (window.FS.state.currentView === 'home' && !anywhere.test(name)) return;
+    // Don't act behind an open dialog.
+    if (document.querySelector('dialog[open]')) return;
+    const action = window.FS.actions[name];
+    if (action) action();
+};
+
 window.FS.initMenuHandler = function() {
     if (window.electronAPI) {
-        window.electronAPI.onMenuAction((action) => {
-            switch(action) {
-                case 'new-project':
-                    window.FS.workspaces.createWorkspace();
-                    break;
-                case 'open-project':
-                    const fileImportWorkspace = document.getElementById('file-import-workspace');
-                    if (fileImportWorkspace) fileImportWorkspace.click();
-                    break;
-                case 'close-project':
-                    if (window.FS.state.sessionActive) {
-                        if(confirm("You have an active writing session. End the session and go to the home screen?")) {
-                            window.FS.editor.completeSession(true);
-                        } else {
-                            break;
-                        }
-                    } else {
-                        window.FS.editor.autoSaveActiveDocument();
-                    }
-                    window.FS.workspaces.renderWorkspacesList();
-                    window.FS.ui.switchView('home');
-                    break;
-                case 'save-backup':
-                case 'save-as':
-                    window.FS.workspaces.backupBook();
-                    break;
-                case 'compile-manuscript':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal();
-                    }
-                    break;
-                case 'export-markdown':
-                case 'export-manuscript-md':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('md');
-                    }
-                    break;
-                case 'export-manuscript-txt':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('txt');
-                    }
-                    break;
-                case 'export-manuscript-html':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('html');
-                    }
-                    break;
-                case 'export-manuscript-rtf':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('rtf');
-                    }
-                    break;
-                case 'export-manuscript-docx':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('docx');
-                    }
-                    break;
-                case 'export-manuscript-epub':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('epub');
-                    }
-                    break;
-                case 'export-manuscript-pdf':
-                    if (window.FS.compileUI && window.FS.compileUI.openCompileModal) {
-                        window.FS.compileUI.openCompileModal('pdf');
-                    }
-                    break;
-                case 'download-document-md':
-                    window.FS.editor.downloadCurrentDocument('md');
-                    break;
-                case 'download-document-txt':
-                    window.FS.editor.downloadCurrentDocument('txt');
-                    break;
-                case 'download-document-html':
-                    window.FS.editor.downloadCurrentDocument('html');
-                    break;
-                case 'download-document-rtf':
-                    window.FS.editor.downloadCurrentDocument('rtf');
-                    break;
-                case 'download-document-docx':
-                    window.FS.editor.downloadCurrentDocument('doc');
-                    break;
-                case 'download-document-epub':
-                    window.FS.editor.downloadCurrentDocument('epub');
-                    break;
-                case 'download-document-pdf':
-                    window.FS.editor.downloadCurrentDocument('pdf');
-                    break;
-                case 'new-file':
-                    const btnNewFile = document.getElementById('btn-new-file');
-                    if (btnNewFile) btnNewFile.click();
-                    break;
-                case 'new-folder':
-                    const btnNewFolder = document.getElementById('btn-new-folder');
-                    if (btnNewFolder) btnNewFolder.click();
-                    break;
-                case 'rename-active-file':
-                    if (window.FS.state.activeDocId) {
-                        window.FS.sidebar.triggerRenameItem(window.FS.state.activeDocId, false);
-                    } else {
-                        alert("Please open a document first to rename it.");
-                    }
-                    break;
-                case 'delete-active-file':
-                    if (window.FS.state.activeDocId) {
-                        window.FS.sidebar.deleteDocument(window.FS.state.activeDocId);
-                    } else {
-                        alert("Please open a document first to delete it.");
-                    }
-                    break;
-                case 'show-document-stats':
-                    if (window.FS.editor.showDocumentStatistics) {
-                        window.FS.editor.showDocumentStatistics();
-                    }
-                    break;
-                case 'find-and-replace':
-                    const searchInput = document.getElementById('sidebar-search-input');
-                    if (searchInput) {
-                        if (document.body.classList.contains('sidebar-collapsed')) {
-                            const btnSidebarExpand = document.getElementById('btn-sidebar-expand');
-                            if (btnSidebarExpand) btnSidebarExpand.click();
-                        }
-                        searchInput.focus();
-                        searchInput.select();
-                    }
-                    break;
-                case 'clear-document-text':
-                    if (window.FS.dom.editorTextarea) {
-                        if (confirm("Are you sure you want to clear the entire content of the current document? This cannot be undone.")) {
-                            window.FS.dom.editorTextarea.innerHTML = '';
-                            if (window.FS.editor && window.FS.editor.autoSaveActiveDocument) {
-                                window.FS.editor.autoSaveActiveDocument();
-                            }
-                        }
-                    }
-                    break;
-                case 'insert-datetime':
-                    if (window.FS.dom.editorTextarea) {
-                        const now = new Date();
-                        const options = { dateStyle: 'long', timeStyle: 'short' };
-                        const dateTimeString = now.toLocaleString(undefined, options);
-                        
-                        const sel = window.getSelection();
-                        if (sel.rangeCount) {
-                            const range = sel.getRangeAt(0);
-                            range.deleteContents();
-                            const node = document.createTextNode(dateTimeString);
-                            range.insertNode(node);
-                            range.collapse(false);
-                            sel.removeAllRanges();
-                            sel.addRange(range);
-                        } else {
-                            window.FS.dom.editorTextarea.innerHTML += dateTimeString;
-                        }
-                        if (window.FS.editor && window.FS.editor.autoSaveActiveDocument) {
-                            window.FS.editor.autoSaveActiveDocument();
-                        }
-                    }
-                    break;
-                case 'toggle-left-sidebar':
-                    const btnToggleLeft = document.getElementById('btn-sidebar-collapse') || document.getElementById('btn-sidebar-expand');
-                    if (btnToggleLeft) btnToggleLeft.click();
-                    break;
-                case 'toggle-right-sidebar':
-                    const btnToggleRight = document.getElementById('btn-toggle-setup') || document.getElementById('btn-setup-collapse');
-                    if (btnToggleRight) btnToggleRight.click();
-                    break;
-                case 'toggle-calendar-stats':
-                    const btnCalendar = document.getElementById('btn-calendar-stats');
-                    if (btnCalendar) btnCalendar.click();
-                    break;
-
-            }
-        });
+        window.electronAPI.onMenuAction(window.FS.runAction);
+        return;
     }
+    const keys = {
+        '1': 'view-write', '2': 'view-cork', '3': 'view-outline', '4': 'view-manuscript', '5': 'take-snapshot',
+        k: 'quick-open', f: 'find-and-replace', s: 'save-backup',
+        'shift+f': 'toggle-focus', 'shift+e': 'compile-manuscript',
+        'alt+b': 'toggle-left-sidebar', 'alt+i': 'toggle-right-sidebar'
+    };
+    window.addEventListener('keydown', (e) => {
+        if (!(e.ctrlKey || e.metaKey)) return;
+        const action = keys[(e.shiftKey ? 'shift+' : '') + (e.altKey ? 'alt+' : '') + e.key.toLowerCase()];
+        if (!action) return;
+        e.preventDefault();
+        window.FS.runAction(action);
+    });
 };

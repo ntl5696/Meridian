@@ -13,9 +13,8 @@ window.FS.initDOM = function() {
         },
         // Header and Sidebar
         appLogo: document.getElementById('app-logo'),
-        btnToggleSetup: document.getElementById('btn-toggle-setup'), // used as expand button
-        btnSetupCollapse: document.getElementById('btn-setup-collapse'),
-        btnShowSetupTab: document.getElementById('btn-show-setup-tab'),
+        btnToggleBinder: document.getElementById('btn-toggle-binder'),
+        btnToggleInspector: document.getElementById('btn-toggle-inspector'),
         setupSidebar: document.getElementById('setup-sidebar'),
         btnExportBook: document.getElementById('btn-export-book'),
         btnSettings: document.getElementById('btn-settings'),
@@ -28,8 +27,6 @@ window.FS.initDOM = function() {
         calStatTotal: document.getElementById('cal-stat-total'),
         calStatAvg: document.getElementById('cal-stat-avg'),
         calStatStreak: document.getElementById('cal-stat-streak'),
-        btnSidebarCollapse: document.getElementById('btn-sidebar-collapse'),
-        btnSidebarExpand: document.getElementById('btn-sidebar-expand'),
         sidebarElement: document.getElementById('app-sidebar'),
         sidebarSearchInput: document.getElementById('sidebar-search-input'),
         sidebarTree: document.getElementById('sidebar-tree'),
@@ -63,6 +60,7 @@ window.FS.initDOM = function() {
 
         // Editor
         editorTextarea: document.getElementById('editor-textarea'),
+        editorScroll: document.getElementById('editor-scroll'),
         richTextToolbar: document.getElementById('rich-text-toolbar'),
         toolbarBtns: document.querySelectorAll('.toolbar-btn'),
         fontFamilySelect: document.getElementById('font-family-select'),
@@ -99,14 +97,12 @@ window.FS.initDOM = function() {
 
         // Settings / Modals
         btnCloseSettings: document.getElementById('btn-close-settings'),
-        chkDarkMode: document.getElementById('chk-dark-mode'),
         rangeVolTypewriter: document.getElementById('volume-typewriter'),
         rangeVolAmbient: document.getElementById('volume-ambient'),
         valVolTypewriter: document.getElementById('val-vol-typewriter'),
         valVolAmbient: document.getElementById('val-vol-ambient'),
         selectTypewriterProfile: document.getElementById('typewriter-profile'),
         chkTypewriterBell: document.getElementById('chk-typewriter-bell'),
-        chkAutoSave: document.getElementById('chk-auto-save'),
         btnSaveSettings: document.getElementById('btn-save-settings'),
         
         // Daily Goal
@@ -114,8 +110,6 @@ window.FS.initDOM = function() {
         inputDailyGoal: document.getElementById('input-daily-goal'),
         dailyGoalWidget: document.getElementById('daily-goal-widget'),
         dailyGoalText: document.getElementById('daily-goal-text'),
-        btnHideDailyGoal: document.getElementById('btn-hide-daily-goal'),
-        btnShowDailyGoalTab: document.getElementById('btn-show-daily-goal-tab'),
 
         // Compile Modal Controls
         compileFormatSelect: document.getElementById('compile-format-select'),

@@ -1,11 +1,18 @@
-const { app, BrowserWindow, Menu, shell, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, dialog, nativeTheme } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const projectStore = require('./project-store');
+
+// Two copies running at once would overwrite each other's files.
+if (!app.requestSingleInstanceLock()) app.quit();
 
 function createWindow () {
   const win = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: 1360,
+    height: 860,
+    minWidth: 860,
+    minHeight: 560,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#17191b' : '#ffffff',
     icon: path.join(__dirname, 'build', 'icon.png'),
     webPreferences: {
       nodeIntegration: false,
@@ -18,17 +25,18 @@ function createWindow () {
     {
       label: 'File',
       submenu: [
-        { label: 'New Project', click: () => win.webContents.send('menu-action', 'new-project') },
-        { label: 'Open Project', click: () => win.webContents.send('menu-action', 'open-project') },
-        { label: 'Close Project', click: () => win.webContents.send('menu-action', 'close-project') },
+        { label: 'New Project...', click: () => win.webContents.send('menu-action', 'new-project') },
+        { label: 'Import Backup...', click: () => win.webContents.send('menu-action', 'open-project') },
+        { label: 'All Projects', click: () => win.webContents.send('menu-action', 'close-project') },
         { type: 'separator' },
-        { label: 'New Writing File', click: () => win.webContents.send('menu-action', 'new-file'), accelerator: 'CmdOrCtrl+N' },
+        { label: 'New Document', click: () => win.webContents.send('menu-action', 'new-file'), accelerator: 'CmdOrCtrl+N' },
         { label: 'New Folder', click: () => win.webContents.send('menu-action', 'new-folder') },
-        { label: 'Rename Current File', click: () => win.webContents.send('menu-action', 'rename-active-file'), accelerator: 'F2' },
-        { label: 'Delete Current File', click: () => win.webContents.send('menu-action', 'delete-active-file') },
+        { label: 'Rename Document', click: () => win.webContents.send('menu-action', 'rename-active-file'), accelerator: 'F2' },
+        { label: 'Move Document to Trash', click: () => win.webContents.send('menu-action', 'delete-active-file') },
         { type: 'separator' },
-        { label: 'Save (Backup)', click: () => win.webContents.send('menu-action', 'save-backup'), accelerator: 'CmdOrCtrl+S' },
-        { label: 'Save As (.fsb)', click: () => win.webContents.send('menu-action', 'save-as'), accelerator: 'CmdOrCtrl+Shift+S' },
+        { label: 'Take Snapshot', click: () => win.webContents.send('menu-action', 'take-snapshot'), accelerator: 'CmdOrCtrl+5' },
+        { label: 'Show Project Files', click: () => win.webContents.send('menu-action', 'show-files') },
+        { label: 'Export Backup (.fsb)', click: () => win.webContents.send('menu-action', 'save-backup'), accelerator: 'CmdOrCtrl+S' },
         { type: 'separator' },
         { label: 'Compile Manuscript...', click: () => win.webContents.send('menu-action', 'compile-manuscript'), accelerator: 'CmdOrCtrl+Shift+E' },
         {
@@ -61,9 +69,13 @@ function createWindow () {
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
+        { role: 'pasteAndMatchStyle' },
         { role: 'selectAll' },
         { type: 'separator' },
         { label: 'Find and Replace', click: () => win.webContents.send('menu-action', 'find-and-replace'), accelerator: 'CmdOrCtrl+F' },
+        { label: 'Search Project', click: () => win.webContents.send('menu-action', 'search-project'), accelerator: 'CmdOrCtrl+Alt+F' },
+        { label: 'Go to Document or Command', click: () => win.webContents.send('menu-action', 'quick-open'), accelerator: 'CmdOrCtrl+K' },
+        { type: 'separator' },
         { label: 'Clear Document Text', click: () => win.webContents.send('menu-action', 'clear-document-text') },
         { label: 'Insert Current Date & Time', click: () => win.webContents.send('menu-action', 'insert-datetime'), accelerator: 'CmdOrCtrl+T' }
       ]
@@ -71,11 +83,19 @@ function createWindow () {
     {
       label: 'View',
       submenu: [
-        { label: 'Toggle Left Sidebar', click: () => win.webContents.send('menu-action', 'toggle-left-sidebar'), accelerator: 'CmdOrCtrl+B' },
-        { label: 'Toggle Settings Sidebar', click: () => win.webContents.send('menu-action', 'toggle-right-sidebar'), accelerator: 'CmdOrCtrl+I' },
-        { label: 'Toggle Daily Stats Calendar', click: () => win.webContents.send('menu-action', 'toggle-calendar-stats'), accelerator: 'CmdOrCtrl+H' },
+        { label: 'Write', click: () => win.webContents.send('menu-action', 'view-write'), accelerator: 'CmdOrCtrl+1' },
+        { label: 'Corkboard', click: () => win.webContents.send('menu-action', 'view-cork'), accelerator: 'CmdOrCtrl+2' },
+        { label: 'Outliner', click: () => win.webContents.send('menu-action', 'view-outline'), accelerator: 'CmdOrCtrl+3' },
+        { label: 'Whole Manuscript', click: () => win.webContents.send('menu-action', 'view-manuscript'), accelerator: 'CmdOrCtrl+4' },
         { type: 'separator' },
-
+        { label: 'Focus Mode', click: () => win.webContents.send('menu-action', 'toggle-focus'), accelerator: 'CmdOrCtrl+Shift+F' },
+        { label: 'Typewriter Scrolling', click: () => win.webContents.send('menu-action', 'toggle-typewriter-scroll') },
+        { type: 'separator' },
+        // Ctrl+B and Ctrl+I belong to bold and italic in the editor.
+        { label: 'Toggle Binder', click: () => win.webContents.send('menu-action', 'toggle-left-sidebar'), accelerator: 'CmdOrCtrl+Alt+B' },
+        { label: 'Toggle Inspector', click: () => win.webContents.send('menu-action', 'toggle-right-sidebar'), accelerator: 'CmdOrCtrl+Alt+I' },
+        { label: 'Writing History', click: () => win.webContents.send('menu-action', 'toggle-calendar-stats'), accelerator: 'CmdOrCtrl+H' },
+        { type: 'separator' },
         { role: 'resetZoom' },
         { role: 'zoomIn' },
         { role: 'zoomOut' },
@@ -98,7 +118,7 @@ function createWindow () {
           checked: false,
           click: (menuItem) => win.setAlwaysOnTop(menuItem.checked)
         },
-        { label: 'Reset Window Size', click: () => win.setSize(1200, 800) },
+        { label: 'Reset Window Size', click: () => win.setSize(1360, 860) },
         { type: 'separator' },
         { role: 'close' }
       ]
@@ -111,6 +131,24 @@ function createWindow () {
   // Load the index.html of the app.
   win.loadFile('index.html');
 
+  // Right-click menu for text: spelling suggestions and clipboard.
+  win.webContents.on('context-menu', (_event, params) => {
+    if (!params.isEditable && !params.selectionText) return;
+    const items = params.dictionarySuggestions.map(word => ({
+      label: word, click: () => win.webContents.replaceMisspelling(word)
+    }));
+    if (params.misspelledWord) {
+      items.push({
+        label: 'Add to Dictionary',
+        click: () => win.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord)
+      }, { type: 'separator' });
+    }
+    if (params.isEditable) items.push({ role: 'cut' });
+    items.push({ role: 'copy' });
+    if (params.isEditable) items.push({ role: 'paste' }, { role: 'pasteAndMatchStyle' });
+    Menu.buildFromTemplate(items).popup({ window: win });
+  });
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith('http://') || url.startsWith('https://')) {
       shell.openExternal(url);
@@ -119,7 +157,16 @@ function createWindow () {
   });
 }
 
+app.on('second-instance', () => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.focus();
+});
+
 app.whenReady().then(() => {
+  if (!app.hasSingleInstanceLock()) return;
+  projectStore.register({ ipcMain, app, shell, dialog, BrowserWindow });
   createWindow();
 
   app.on('activate', () => {
@@ -135,10 +182,17 @@ app.on('window-all-closed', () => {
   }
 });
 
+// Match the window frame and native menus to the app's theme.
+ipcMain.on('set-theme', (_event, theme) => {
+  nativeTheme.themeSource = theme === 'dark' ? 'dark' : 'light';
+});
+
 ipcMain.handle('print-to-pdf', async (event, options = {}) => {
   const webContents = event.sender;
   const win = BrowserWindow.fromWebContents(webContents);
   
+  // The window's own background would otherwise fill the page margins.
+  win.setBackgroundColor('#ffffff');
   const pdfOptions = {
     margins: options.margins || { marginType: 'none' },
     pageSize: options.pageSize || 'Letter',

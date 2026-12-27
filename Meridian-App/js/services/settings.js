@@ -20,11 +20,13 @@ window.FS.settings = {
             ambientVolume: window.FS.dom.rangeVolAmbient.value,
             typewriterProfile: window.FS.dom.selectTypewriterProfile.value,
             playBell: window.FS.dom.chkTypewriterBell.checked,
-            autoSave: window.FS.dom.chkAutoSave.checked,
-            darkMode: window.FS.dom.chkDarkMode.checked,
+            theme: window.FS.state.currentTheme,
+            lineSpacing: document.getElementById('line-spacing-select').value,
+            zoom: document.getElementById('zoom-select').value,
+            spellcheck: document.getElementById('chk-spellcheck').checked,
+            typewriterScroll: document.body.classList.contains('typewriter-scroll'),
             showDailyGoalWidget: window.FS.dom.chkShowDailyGoal.checked,
-            dailyGoal: parseInt(window.FS.dom.inputDailyGoal.value) || 500,
-            dailyGoalCollapsed: window.FS.state && window.FS.state.dailyGoalCollapsed ? true : false
+            dailyGoal: parseInt(window.FS.dom.inputDailyGoal.value) || 500
         };
 
         localStorage.setItem('flowstate_config', JSON.stringify(config));
@@ -44,19 +46,18 @@ window.FS.settings = {
                 
                 window.FS.dom.selectTypewriterProfile.value = config.typewriterProfile || 'mechanical';
                 window.FS.dom.chkTypewriterBell.checked = config.playBell !== undefined ? config.playBell : true;
-                window.FS.dom.chkAutoSave.checked = config.autoSave !== undefined ? config.autoSave : true;
                 
                 window.FS.dom.chkShowDailyGoal.checked = config.showDailyGoalWidget !== undefined ? config.showDailyGoalWidget : true;
                 window.FS.dom.inputDailyGoal.value = config.dailyGoal !== undefined ? config.dailyGoal : 500;
                 
-                if (window.FS.state) {
-                    window.FS.state.dailyGoalCollapsed = config.dailyGoalCollapsed || false;
-                }
-                
-                const isDarkMode = config.darkMode !== undefined ? config.darkMode : true;
-                window.FS.dom.chkDarkMode.checked = isDarkMode;
-                window.FS.ui.applyTheme(isDarkMode ? 'dark' : 'light');
-                
+                document.getElementById('line-spacing-select').value = config.lineSpacing || '1.6';
+                document.getElementById('zoom-select').value = config.zoom || '1';
+                document.getElementById('chk-spellcheck').checked = !!config.spellcheck;
+                window.FS.settings.setTypewriterScroll(!!config.typewriterScroll);
+
+                // Older versions only stored a dark mode switch.
+                window.FS.ui.applyTheme(config.theme || (config.darkMode === false ? 'light' : 'dark'));
+
                 if (window.FS.editor && window.FS.editor.updateDailyGoalWidget) {
                     window.FS.editor.updateDailyGoalWidget();
                 }
@@ -64,9 +65,22 @@ window.FS.settings = {
                 console.error("Could not parse config cache: ", e);
             }
         } else {
-            window.FS.dom.chkDarkMode.checked = true;
-            window.FS.ui.applyTheme('dark');
+            window.FS.ui.applyTheme(matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+            window.FS.editor.updateDailyGoalWidget();
         }
+        window.FS.settings.applyEditorPrefs();
+    },
+
+    applyEditorPrefs: function() {
+        const root = document.documentElement.style;
+        root.setProperty('--editor-line', document.getElementById('line-spacing-select').value);
+        root.setProperty('--editor-zoom', document.getElementById('zoom-select').value);
+        window.FS.dom.editorTextarea.spellcheck = document.getElementById('chk-spellcheck').checked;
+    },
+
+    setTypewriterScroll: function(on) {
+        document.body.classList.toggle('typewriter-scroll', on);
+        document.getElementById('btn-typewriter-scroll').setAttribute('aria-pressed', String(on));
     },
 
     updateEditorSoundButtons: function() {
@@ -152,14 +166,24 @@ window.FS.settings = {
             if (window.flowAudio) window.flowAudio.setAmbientVolume(parseInt(e.target.value));
         });
 
-        if (window.FS.dom.chkDarkMode) {
-            window.FS.dom.chkDarkMode.addEventListener('change', (e) => {
-                const themeName = e.target.checked ? 'dark' : 'light';
-                window.FS.ui.applyTheme(themeName);
+        document.getElementById('theme-toggle').addEventListener('click', (e) => {
+            const btn = e.target.closest('button');
+            if (!btn) return;
+            window.FS.ui.applyTheme(btn.dataset.theme);
+            window.FS.settings.saveAppSettings();
+        });
+        ['zoom-select', 'chk-spellcheck'].forEach(id => {
+            document.getElementById(id).addEventListener('change', () => {
+                window.FS.settings.applyEditorPrefs();
                 window.FS.settings.saveAppSettings();
             });
-        }
-        
+        });
+        document.getElementById('btn-typewriter-scroll').addEventListener('click', () => {
+            window.FS.settings.setTypewriterScroll(!document.body.classList.contains('typewriter-scroll'));
+            window.FS.settings.saveAppSettings();
+            window.FS.editor.centerCaret();
+        });
+
         // Daily goal events
         if (window.FS.dom.chkShowDailyGoal) {
             window.FS.dom.chkShowDailyGoal.addEventListener('change', (e) => {
@@ -177,28 +201,6 @@ window.FS.settings = {
                 }
             });
             window.FS.dom.inputDailyGoal.addEventListener('change', (e) => {
-                window.FS.settings.saveAppSettings();
-            });
-        }
-        
-        if (window.FS.dom.btnHideDailyGoal) {
-            window.FS.dom.btnHideDailyGoal.addEventListener('click', () => {
-                if (!window.FS.state) window.FS.state = {};
-                window.FS.state.dailyGoalCollapsed = true;
-                if (window.FS.editor && window.FS.editor.updateDailyGoalWidget) {
-                    window.FS.editor.updateDailyGoalWidget();
-                }
-                window.FS.settings.saveAppSettings();
-            });
-        }
-        
-        if (window.FS.dom.btnShowDailyGoalTab) {
-            window.FS.dom.btnShowDailyGoalTab.addEventListener('click', () => {
-                if (!window.FS.state) window.FS.state = {};
-                window.FS.state.dailyGoalCollapsed = false;
-                if (window.FS.editor && window.FS.editor.updateDailyGoalWidget) {
-                    window.FS.editor.updateDailyGoalWidget();
-                }
                 window.FS.settings.saveAppSettings();
             });
         }

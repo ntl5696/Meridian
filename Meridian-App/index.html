@@ -4,169 +4,97 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Meridian - Free Writing App</title>
+    <title>Meridian</title>
     <link rel="icon" type="image/png" href="build/icon.png">
     <link rel="shortcut icon" href="build/icon.ico">
-    <script>
-        if (window.location.search.includes('test=true')) {
-            window.prompt = function() { return "Test Book"; };
-        }
-    </script>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link
         href="https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400..700;1,400..700&family=Inter:wght@300;400;500;600;700&family=Lora:ital,wght@0,400..700;1,400..700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300;1,400;1,700&family=Montserrat:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&family=Playfair+Display:ital,wght@0,400..900;1,400..900&family=Roboto:wght@300;400;500;700&display=swap"
         rel="stylesheet">
-    <!-- JSZip for EPUB export -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
-    <!-- Lucide Icons -->
-    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="vendor/jszip.min.js"></script>
+    <script src="vendor/lucide.min.js"></script>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="workspace.css">
 </head>
 
-<body class="theme-charcoal">
-    <!-- Background glow elements for aesthetics -->
-    <div class="glow-bg"></div>
-
-    <!-- Collapsed sidebar mouse hover trigger zone -->
-    <div id="sidebar-trigger-zone" class="sidebar-trigger-zone"></div>
-
-    <div class="app-layout-wrapper">
-        <!-- COLLAPSIBLE LEFT SIDEBAR Explorer -->
-        <aside class="app-sidebar" id="app-sidebar">
-            <div class="sidebar-header">
-                <div class="logo" id="app-logo" style="cursor: pointer;" title="Go back home">
-                    <span class="logo-icon"><i data-lucide="feather"></i></span>
-                    <span class="logo-text">meridian</span>
-                </div>
-                <button id="btn-sidebar-collapse" class="icon-button" title="Collapse Sidebar">
-                    <i data-lucide="chevrons-left"></i>
+<body class="theme-dark" data-view="home" data-mode="write">
+    <div class="app-shell">
+        <header class="app-header">
+            <div class="header-left">
+                <button class="logo" id="app-logo" title="All projects">
+                    <i data-lucide="feather"></i><span>Meridian</span>
                 </button>
+                <button id="btn-toggle-binder" class="icon-button project-only" title="Toggle binder (Ctrl+Alt+B)" aria-pressed="true"><i data-lucide="panel-left"></i></button>
+                <div class="active-document-path project-only" id="header-doc-path"><span id="header-doc-title"></span></div>
             </div>
-
-            <!-- Create Actions -->
-            <div class="sidebar-actions">
-                <button id="btn-new-file" class="secondary-btn btn-sm w-half" title="New Writing File">
-                    <i data-lucide="file-plus"></i> New File
-                </button>
-                <button id="btn-new-folder" class="secondary-btn btn-sm w-half" title="New Folder">
-                    <i data-lucide="folder-plus"></i> New Folder
-                </button>
+            <div class="view-switch project-only" id="view-switch" role="group" aria-label="View">
+                <button data-mode="write" aria-pressed="false" title="Write (Ctrl+1)"><i data-lucide="pen-line"></i><span>Write</span></button>
+                <button data-mode="cork" aria-pressed="false" title="Corkboard (Ctrl+2)"><i data-lucide="layout-grid"></i><span>Corkboard</span></button>
+                <button data-mode="outline" aria-pressed="false" title="Outliner (Ctrl+3)"><i data-lucide="list-tree"></i><span>Outline</span></button>
+                <button data-mode="manuscript" aria-pressed="false" title="Whole manuscript (Ctrl+4)"><i data-lucide="scroll-text"></i><span>Manuscript</span></button>
             </div>
-
-            <!-- Search input -->
-            <div class="sidebar-search-container">
-                <i data-lucide="search" class="search-icon"></i>
-                <input type="text" id="sidebar-search-input" placeholder="Search documents..." autocomplete="off">
+            <div class="header-actions">
+                <button id="btn-palette" class="icon-button project-only" title="Go to document or command (Ctrl+K)"><i data-lucide="search"></i></button>
+                <button id="btn-focus" class="icon-button project-only" title="Focus mode (Ctrl+Shift+F)"><i data-lucide="maximize"></i></button>
+                <button id="btn-export-book" class="icon-button project-only" title="Compile manuscript (Ctrl+Shift+E)"><i data-lucide="book-open"></i></button>
+                <button id="btn-calendar-stats" class="icon-button" title="Writing history (Ctrl+H)"><i data-lucide="calendar"></i></button>
+                <button id="btn-settings" class="icon-button" title="Settings"><i data-lucide="settings"></i></button>
+                <button id="btn-toggle-inspector" class="icon-button project-only" title="Toggle inspector (Ctrl+Alt+I)" aria-pressed="true"><i data-lucide="panel-right"></i></button>
             </div>
+        </header>
 
-            <!-- Scrollable Document tree explorer -->
-            <div class="sidebar-tree-container">
-                <div class="tree-root" id="sidebar-tree">
-                    <!-- Tree elements injected via JS -->
-                </div>
-            </div>
-
-            <!-- Sidebar footer stats -->
-            <div class="sidebar-footer" style="flex-direction: column; align-items: flex-start; gap: 8px;">
-                <div class="sidebar-summary-info">
-                    <span id="sidebar-files-count">0 files</span>
-                </div>
-                <a href="https://namle5696.gumroad.com/l/zmdin" target="_blank" class="support-btn" style="text-decoration: none; color: var(--text-muted); font-size: 0.85rem; display: flex; align-items: center; gap: 6px; transition: color 0.2s;" onmouseover="this.style.color='var(--primary)'" onmouseout="this.style.color='var(--text-muted)'">
-                    <i data-lucide="coffee" style="width: 14px; height: 14px;"></i> Support the Developer
-                </a>
-            </div>
-        </aside>
-
-        <!-- MAIN WINDOW -->
-        <div class="app-content-container">
-            <!-- HEADER -->
-            <header class="app-header">
-                <div class="header-left">
-                    <button id="btn-sidebar-expand" class="icon-button hidden" title="Expand Sidebar">
-                        <i data-lucide="menu"></i>
-                    </button>
-                    <!-- Active document path visualizer -->
-                    <div class="active-document-path" id="header-doc-path">
-                        <i data-lucide="file-text" class="path-icon"></i>
-                        <span id="header-doc-title">Select or create a file</span>
+        <div class="app-body">
+            <!-- BINDER -->
+            <aside class="app-sidebar project-only" id="app-sidebar" aria-label="Binder">
+                <div class="binder-tools">
+                    <div class="sidebar-search-container">
+                        <i data-lucide="search"></i>
+                        <input type="text" id="sidebar-search-input" placeholder="Search text and notes" aria-label="Search project" autocomplete="off">
                     </div>
+                    <button id="btn-new-file" class="icon-button" title="New document (Ctrl+N)"><i data-lucide="file-plus"></i></button>
+                    <button id="btn-new-folder" class="icon-button" title="New folder"><i data-lucide="folder-plus"></i></button>
                 </div>
-                <div class="header-actions">
-                    <button id="btn-export-book" class="icon-button" title="Compile Manuscript">
-                        <i data-lucide="book-open"></i>
-                    </button>
-                    <button id="btn-calendar-stats" class="icon-button" title="Daily Writing Stats">
-                        <i data-lucide="calendar"></i>
-                    </button>
-                    <button id="btn-settings" class="icon-button" title="Settings">
-                        <i data-lucide="settings"></i>
-                    </button>
+                <div class="tree-root" id="sidebar-tree" role="tree" aria-label="Documents"></div>
+                <div class="sidebar-footer">
+                    <button id="btn-trash" class="footer-row"><i data-lucide="trash-2"></i><span>Trash</span><span class="tree-count" id="trash-count"></span></button>
+                    <a href="https://namle5696.gumroad.com/l/zmdin" target="_blank" class="footer-row"><i data-lucide="coffee"></i><span>Support the developer</span></a>
+                    <span id="sidebar-files-count" class="muted"></span>
                 </div>
-            </header>
+            </aside>
+            <div class="resizer project-only" id="binder-resizer"></div>
 
-            <!-- MAIN CONTENT -->
             <main class="app-main">
-                <!-- HOME VIEW -->
+                <!-- PROJECT LIST -->
                 <section id="view-home" class="view">
                     <div class="home-container">
-                        <div class="home-hero">
-                            <h1 class="home-title">Meridian</h1>
-                            <p class="home-subtitle">Your distraction-free writing environment.</p>
-                        </div>
-                        <div class="home-actions">
-                            <div style="display: flex; gap: 15px; justify-content: center; margin-bottom: 20px;">
-                                <button id="btn-create-workspace" class="primary-btn btn-lg home-btn" style="margin-bottom: 0;">
-                                    <i data-lucide="folder-plus"></i> Create New Book
-                                </button>
-                                <button id="btn-import-workspace" class="secondary-btn btn-lg home-btn" style="margin-bottom: 0;">
-                                    <i data-lucide="upload"></i> Import Backup
-                                </button>
-                                <input type="file" id="file-import-workspace" accept=".fsb" style="display: none;" />
+                        <div class="home-head">
+                            <div>
+                                <h1>Projects</h1>
+                                <p class="home-welcome">A project holds a whole book: its chapters, notes, research and earlier drafts. Everything stays on this computer.</p>
                             </div>
-                            <div class="workspaces-section">
-                                <h3>Or open an existing book:</h3>
-                                <div id="workspaces-list" class="workspaces-list"></div>
+                            <div class="home-actions">
+                                <button id="btn-import-workspace" class="secondary-btn"><i data-lucide="upload"></i> Import backup</button>
+                                <button id="btn-create-workspace" class="primary-btn"><i data-lucide="plus"></i> New project</button>
+                                <input type="file" id="file-import-workspace" accept=".fsb" hidden>
                             </div>
                         </div>
+                        <div id="workspaces-list" class="workspaces-list"></div>
+                        <p class="home-storage">
+                            <i data-lucide="hard-drive"></i>
+                            <span>Projects are saved in <strong id="projects-path"></strong></span>
+                            <button id="btn-show-root" class="link-btn">Show</button>
+                            <button id="btn-change-root" class="link-btn">Change…</button>
+                        </p>
                     </div>
                 </section>
 
-                <!-- UNIFIED WORKSPACE VIEW -->
-                <section id="view-main" class="view active">
-                    <div class="main-workspace-grid">
-
-                        <!-- LEFT/MIDDLE: THE EDITOR -->
-                        <div class="editor-column">
-                            <div class="editor-outer-container">
-                                <!-- Top Floating Header -->
-                                <div class="editor-header">
-                                    <div class="editor-title-container">
-                                        <input type="text" id="session-title" placeholder="Untitled Stream..." value=""
-                                            disabled />
-                                    </div>
-                                    <div class="editor-meta">
-                                        <div class="meta-item time-remaining-indicator">
-                                            <i data-lucide="timer"></i>
-                                            <span id="indicator-time">--:--</span>
-                                        </div>
-                                        <div class="meta-item word-count-indicator">
-                                            <i data-lucide="pencil"></i>
-                                            <span id="indicator-words">0 words</span>
-                                        </div>
-                                        <div class="meta-item flow-indicator-wrapper">
-                                            <div class="flow-pulse-dot" id="flow-pulse"></div>
-                                            <span id="indicator-wpm">0 WPM</span>
-                                        </div>
-                                    </div>
-                                </div>
-
-
-
-                                <!-- Rich Text Toolbar -->
-                                <div class="rich-text-toolbar" id="rich-text-toolbar">
-                                    <select id="text-format-select" class="toolbar-select" title="Text Style" style="width: 130px;">
+                <!-- WORKSPACE -->
+                <section id="view-main" class="view">
+                    <div class="editor-column">
+                                <div class="rich-text-toolbar" id="rich-text-toolbar" role="toolbar" aria-label="Formatting">
+                                    <select id="text-format-select" class="toolbar-select" title="Text Style">
                                         <option value="P" selected>Normal Text</option>
                                         <option value="H1">Title</option>
                                         <option value="H2">Subtitle</option>
@@ -201,21 +129,15 @@
                                         <option value="6">Extra Large</option>
                                         <option value="7">Huge</option>
                                     </select>
-                                    <select id="line-spacing-select" class="toolbar-select" title="Line Spacing">
-                                        <option value="0.5">0.5</option>
-                                        <option value="0.6">0.6</option>
-                                        <option value="0.7">0.7</option>
-                                        <option value="0.8">0.8</option>
-                                        <option value="0.9">0.9</option>
-                                        <option value="1.0" selected>1.0</option>
-                                        <option value="1.1">1.1</option>
+                                    <select id="line-spacing-select" class="toolbar-select" title="Line spacing">
+                                        <option value="1">1.0</option>
                                         <option value="1.2">1.2</option>
-                                        <option value="1.3">1.3</option>
                                         <option value="1.4">1.4</option>
-                                        <option value="1.5">1.5</option>
-                                        <option value="2.0">2.0</option>
+                                        <option value="1.6" selected>1.6</option>
+                                        <option value="1.8">1.8</option>
+                                        <option value="2">2.0</option>
                                         <option value="2.5">2.5</option>
-                                        <option value="3.0">3.0</option>
+                                        <option value="3">3.0</option>
                                     </select>
                                     <div class="toolbar-divider"></div>
                                     <button class="toolbar-btn" data-command="bold" title="Bold (Ctrl+B)">
@@ -340,61 +262,176 @@
                                     <button class="toolbar-btn" data-command="justifyRight" title="Align Right">
                                         <i data-lucide="align-right"></i>
                                     </button>
-                                    <div class="toolbar-divider"></div>
                                 </div>
+                        <div class="find-bar" id="find-bar" role="search" hidden>
+                            <input type="text" id="find-input" class="field" placeholder="Find" aria-label="Find">
+                            <button id="find-case" class="icon-button" title="Match case" aria-pressed="false"><i data-lucide="case-sensitive"></i></button>
+                            <span id="find-count" aria-live="polite"></span>
+                            <button id="find-prev" class="icon-button" title="Previous match (Shift+Enter)"><i data-lucide="chevron-up"></i></button>
+                            <button id="find-next" class="icon-button" title="Next match (Enter)"><i data-lucide="chevron-down"></i></button>
+                            <input type="text" id="replace-input" class="field" placeholder="Replace with" aria-label="Replace with">
+                            <button id="find-replace" class="secondary-btn btn-sm">Replace</button>
+                            <button id="find-replace-all" class="secondary-btn btn-sm">Replace all</button>
+                            <button id="find-close" class="icon-button" title="Close (Esc)"><i data-lucide="x"></i></button>
+                        </div>
+                        <div class="editor-scroll" id="editor-scroll">
+                            <div class="editor-page">
+                                <input type="text" id="session-title" placeholder="Untitled" aria-label="Document title">
+                                <div id="editor-textarea" class="rich-text-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Document text" data-placeholder="Start writing" spellcheck="false"></div>
+                            </div>
+                        </div>
+                        <div class="empty-doc">
+                            <p>No document open.</p>
+                            <button class="primary-btn" id="btn-empty-new"><i data-lucide="file-plus"></i> New document</button>
+                        </div>
+                        <button id="btn-exit-focus" class="icon-button" title="Leave focus mode (Esc)"><i data-lucide="minimize"></i></button>
 
-                                <!-- Text Area (The Sacred Writer Space) -->
-                                <div class="text-area-wrapper">
-                                    <div id="editor-textarea" class="rich-text-editor" contenteditable="true" data-placeholder="Type here. Do not stop. Keep your hands moving..." spellcheck="false"></div>
-                                    <div class="editor-footer-status">
-                                        <span id="editor-footer-words">0 words</span>
-                                    </div>
-                                </div>
+                        <!-- Shown only while a session runs -->
+                        <div class="session-bar">
+                            <span id="indicator-time" class="session-stat">--:--</span>
+                            <span id="indicator-words" class="session-stat">0 words</span>
+                            <span class="session-stat"><span class="flow-pulse-dot" id="flow-pulse"></span><span id="indicator-wpm">0 WPM</span></span>
+                            <button id="btn-editor-sound-toggle" class="icon-button hidden" title="Typing sounds"><i data-lucide="keyboard"></i></button>
+                            <button id="btn-editor-ambient-toggle" class="icon-button hidden" title="Background noise"><i data-lucide="waves"></i></button>
+                            <button id="btn-abandon-session" class="secondary-btn btn-sm hidden">Discard</button>
+                            <button id="btn-complete-session" class="primary-btn btn-sm hidden">Finish</button>
+                        </div>
+                    </div>
 
-                                <!-- Bottom Floating Toolbar (appears on hover / movement) -->
-                                <div class="editor-controls-bar">
-                                    <button id="btn-editor-sound-toggle" class="control-action-btn hidden"
-                                        title="Toggle Sound">
-                                        <i data-lucide="volume-2"></i>
-                                    </button>
-                                    <button id="btn-editor-ambient-toggle" class="control-action-btn hidden"
-                                        title="Toggle Ambient">
-                                        <i data-lucide="waves"></i>
-                                    </button>
-                                    <div class="spacer"></div>
-                                    <button id="btn-abandon-session" class="danger-btn btn-sm btn-outline hidden">
-                                        <i data-lucide="x"></i> Give Up
-                                    </button>
-                                    <button id="btn-complete-session" class="success-btn btn-sm hidden">
-                                        <i data-lucide="check"></i> Finish Session
-                                    </button>
-                                </div>
+                    <!-- Corkboard, outliner and manuscript render here -->
+                    <div class="planning-pane" id="planning-pane" tabindex="-1"></div>
+
+                    <div id="overlay-danger" class="overlay-danger"></div>
+                    <div id="hardcore-countdown" class="hardcore-countdown hidden">Keep typing. Burning in <span id="countdown-sec">5.0</span>s</div>
+                </section>
+
+                <!-- SESSION COMPLETE / RESULTS VIEW -->
+                <section id="view-results" class="view">
+                    <div class="results-container">
+                        <div class="results-header" id="results-header-box">
+                            <div class="status-badge success"><i data-lucide="award"></i> Success</div>
+                            <h2 id="results-title">Session complete</h2>
+                            <p id="results-motivation">Your words are saved in the document.</p>
+                        </div>
+
+                        <div class="stats-summary-grid">
+                            <div class="stat-card">
+                                <div class="stat-value" id="res-stat-words">0</div>
+                                <div class="stat-label">Words written</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-value" id="res-stat-wpm">0</div>
+                                <div class="stat-label">Words per minute</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-value" id="res-stat-time">0m</div>
+                                <div class="stat-label">Time</div>
+                            </div>
+                            <div class="stat-card">
+                                <div class="stat-value" id="res-stat-goal">100%</div>
+                                <div class="stat-label">Of goal</div>
                             </div>
                         </div>
 
-                        <!-- RIGHT: SETUP SIDEBAR TAB -->
-                        <button id="btn-show-setup-tab" class="setup-tab-handle" title="Show Settings">
-                            <i data-lucide="chevron-left"></i><span style="font-size: 10px; margin-top: 4px; font-weight: bold; color: var(--text-muted); writing-mode: vertical-rl; transform: rotate(180deg);">SETTINGS</span>
-                        </button>
-                        
-                        <!-- RIGHT: SETUP SIDEBAR -->
-                        <div class="setup-sidebar" id="setup-sidebar">
-                            <!-- Close button at top right -->
-                            <button id="btn-setup-collapse" class="icon-button"
-                                style="position: absolute; top: -5px; right: 0px;" title="Hide Settings">
-                                <i data-lucide="chevron-right"></i>
+                        <!-- Velocity visual graph -->
+                        <div class="graph-card">
+                            <h3>Words per minute over time</h3>
+                            <div class="graph-container">
+                                <svg id="velocity-svg" viewBox="0 0 500 150" preserveAspectRatio="none">
+                                    <!-- Paths injected via JS -->
+                                </svg>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="results-actions">
+                            <button id="btn-copy-result" class="secondary-btn">
+                                <i data-lucide="copy"></i> Copy text
                             </button>
-                            <!-- Session Settings -->
-                            <div class="glass-card setup-card" style="margin-top: 30px;">
+                            <div class="dropdown-export" style="position: relative;">
+                                <button id="btn-export" class="secondary-btn">
+                                    <i data-lucide="download"></i> Export document <i data-lucide="chevron-down"
+                                        style="width: 14px; margin-left: 4px;"></i>
+                                </button>
+                                <div class="dropdown-menu" id="export-menu">
+                                    <button class="dropdown-item" id="export-md">Markdown (.md)</button>
+                                    <button class="dropdown-item" id="export-txt">Plain Text (.txt)</button>
+                                    <button class="dropdown-item" id="export-html">Web Page (.html)</button>
+                                    <button class="dropdown-item" id="export-rtf">Rich Text (.rtf)</button>
+                                    <button class="dropdown-item" id="export-docx">Word Document (.docx)</button>
+                                    <button class="dropdown-item" id="export-epub">EPUB Publication (.epub)</button>
+                                    <button class="dropdown-item" id="export-pdf">PDF Document (.pdf)</button>
+                                </div>
+                            </div>
+                            <div class="spacer"></div>
+                            <button id="btn-home" class="primary-btn">
+                                <span>Back to writing</span>
+                                <i data-lucide="arrow-right"></i>
+                            </button>
+                        </div>
+
+                        <!-- Preview of what was written -->
+                        <div class="writing-preview-card" id="results-preview-box">
+                            <h3>Document</h3>
+                            <div class="preview-text" id="results-preview-text">
+                                Preview of your text goes here...
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </main>
+
+            <!-- INSPECTOR -->
+            <div class="resizer project-only" id="inspector-resizer"></div>
+            <aside class="setup-sidebar project-only" id="setup-sidebar" aria-label="Inspector">
+                <div class="inspector-tabs" id="inspector-tabs" role="tablist">
+                    <button role="tab" data-tab="notes">Notes</button>
+                    <button role="tab" data-tab="details">Details</button>
+                    <button role="tab" data-tab="snapshots">Snapshots</button>
+                    <button role="tab" data-tab="session">Session</button>
+                </div>
+                <h2 id="inspector-doc"></h2>
+
+                <div class="inspector-panel" data-panel="notes" data-needs-doc>
+                    <label for="insp-synopsis">Synopsis</label>
+                    <textarea id="insp-synopsis" class="field" rows="5" placeholder="What happens here, in a line or two. Shown on the corkboard."></textarea>
+                    <label for="insp-notes">Notes</label>
+                    <textarea id="insp-notes" class="field grow" placeholder="Reminders, research, things to fix. Never compiled."></textarea>
+                </div>
+
+                <div class="inspector-panel" data-panel="details" data-needs-doc hidden>
+                    <label for="insp-status">Status</label>
+                    <select id="insp-status" class="custom-select"></select>
+                    <span class="panel-label">Label</span>
+                    <div class="label-row" id="insp-labels"></div>
+                    <label for="insp-target">Word target</label>
+                    <input type="number" id="insp-target" class="field" min="0" step="100" placeholder="No target">
+                    <div class="meter" id="insp-meter"><span></span></div>
+                    <p class="muted" id="insp-progress"></p>
+                    <label class="checkbox-label"><input type="checkbox" id="insp-include"><span>Include when compiling</span></label>
+                    <label class="checkbox-label"><input type="checkbox" id="insp-break"><span>Start on a new page</span></label>
+                    <p class="muted" id="insp-modified"></p>
+                </div>
+
+                <div class="inspector-panel" data-panel="snapshots" data-needs-doc hidden>
+                    <label for="snapshot-name">Save this version</label>
+                    <div class="input-row">
+                        <input type="text" id="snapshot-name" class="field" placeholder="Name (optional)">
+                        <button id="btn-take-snapshot" class="primary-btn" title="Take snapshot (Ctrl+5)"><i data-lucide="camera"></i> Save</button>
+                    </div>
+                    <div id="snapshot-list"></div>
+                </div>
+
+                <div class="inspector-panel" data-panel="session" hidden>
                                 <div id="session-settings-section">
-                                    <h2><i data-lucide="sliders"></i> Session Settings</h2>
+                                    
 
                                     <div class="form-group">
-                                        <label>Writing Goal Mode</label>
+                                        <label>Goal</label>
                                         <div class="toggle-group" id="goal-type-toggle">
-                                            <button class="toggle-btn active" data-type="time">Timer</button>
-                                            <button class="toggle-btn" data-type="words">Word Count</button>
-                                            <button class="toggle-btn" data-type="infinite">Endless</button>
+                                            <button class="toggle-btn active" data-type="time">Time</button>
+                                            <button class="toggle-btn" data-type="words">Words</button>
+                                            <button class="toggle-btn" data-type="infinite">No limit</button>
                                         </div>
                                     </div>
 
@@ -402,10 +439,10 @@
                                     <div class="form-group goal-option" id="option-time">
                                         <label for="select-time">Duration</label>
                                         <div class="preset-selector" id="time-presets">
-                                            <button class="preset-btn" data-value="1">1 Min</button>
-                                            <button class="preset-btn active" data-value="5">5 Min</button>
-                                            <button class="preset-btn" data-value="10">10 Min</button>
-                                            <button class="preset-btn" data-value="15">15 Min</button>
+                                            <button class="preset-btn" data-value="1">1 min</button>
+                                            <button class="preset-btn active" data-value="5">5 min</button>
+                                            <button class="preset-btn" data-value="10">10 min</button>
+                                            <button class="preset-btn" data-value="15">15 min</button>
                                             <button class="preset-btn" data-value="custom">Custom</button>
                                         </div>
                                         <div class="custom-input-container hidden" id="custom-time-container">
@@ -432,58 +469,53 @@
 
                                     <!-- Writing Difficulty Mode -->
                                     <div class="form-group">
-                                        <label>Writing Mode</label>
+                                        <label>If you stop typing</label>
                                         <div class="mode-cards">
                                             <div class="mode-card active" data-mode="standard">
                                                 <div class="mode-icon"><i data-lucide="pen-tool"></i></div>
                                                 <div class="mode-info">
                                                     <div class="mode-title">Standard</div>
-                                                    <div class="mode-desc">A focus timer with audio cues. No penalties.
+                                                    <div class="mode-desc">A timer and nothing else.
                                                     </div>
                                                 </div>
                                             </div>
                                             <div class="mode-card" data-mode="nudge">
                                                 <div class="mode-icon danger-nudge"><i data-lucide="eye-off"></i></div>
                                                 <div class="mode-info">
-                                                    <div class="mode-title">Flow State (Nudge)</div>
-                                                    <div class="mode-desc">Stop typing for 5s and the screen blurs.</div>
+                                                    <div class="mode-title">Nudge</div>
+                                                    <div class="mode-desc">Stop for 5 seconds and the screen blurs.</div>
                                                 </div>
                                             </div>
                                             <div class="mode-card" data-mode="hardcore">
                                                 <div class="mode-icon danger-hardcore"><i data-lucide="flame"></i></div>
                                                 <div class="mode-info">
-                                                    <div class="mode-title">Hardcore (Fade)</div>
-                                                    <div class="mode-desc">Stop typing for 5s and your text fades and burns.
+                                                    <div class="mode-title">Hardcore</div>
+                                                    <div class="mode-desc">Stop for 5 seconds and this session’s text starts to burn.
                                                     </div>
                                                 </div>
                                             </div>
                                         </div>
-
-                                        <hr
-                                            style="border: 0; border-top: 1px solid var(--border-color); opacity: 0.5; margin: 20px 0;">
                                     </div>
                                 </div>
 
                                     <!-- Ambient Settings -->
-                                    <h2><i data-lucide="sparkles"></i> Focus Settings</h2>
+                                    
 
 
 
                                     <!-- Audio Customizer -->
                                     <div class="form-group">
-                                        <label>Focus Atmosphere</label>
+                                        <label>Sound</label>
                                         <div class="audio-toggle-card">
                                             <div class="audio-control-row">
-                                                <span class="audio-label"><i data-lucide="keyboard"></i> Typewriter
-                                                    Keystrokes</span>
+                                                <span class="audio-label"><i data-lucide="keyboard"></i> Typing sounds</span>
                                                 <label class="switch">
                                                     <input type="checkbox" id="chk-typewriter">
                                                     <span class="slider"></span>
                                                 </label>
                                             </div>
                                             <div class="audio-selector-box hidden" id="typewriter-noise-settings">
-                                                <label for="typewriter-profile" class="small-label">Keystroke
-                                                    Noise</label>
+                                                <label for="typewriter-profile" class="small-label">Sound</label>
                                                 <select id="typewriter-profile" class="custom-select">
                                                     <option value="mechanical">Mechanical (Cherry MX Blue)</option>
                                                     <option value="vintage">Classic Typewriter (Heavy)</option>
@@ -491,16 +523,14 @@
                                                 </select>
                                             </div>
                                             <div class="audio-control-row">
-                                                <span class="audio-label"><i data-lucide="music"></i> Focus Ambient
-                                                    Noise</span>
+                                                <span class="audio-label"><i data-lucide="music"></i> Background noise</span>
                                                 <label class="switch">
                                                     <input type="checkbox" id="chk-ambient">
                                                     <span class="slider"></span>
                                                 </label>
                                             </div>
                                             <div class="audio-selector-box hidden" id="ambient-noise-settings">
-                                                <label for="select-ambient-type" class="small-label">Ambient
-                                                    Noise</label>
+                                                <label for="select-ambient-type" class="small-label">Noise</label>
                                                 <select id="select-ambient-type" class="custom-select">
                                                     <option value="brown">Brownian Noise (Deep Focus)</option>
                                                     <option value="pink">Pink Noise (Gentle Stream)</option>
@@ -512,126 +542,52 @@
 
                                     <!-- Call To Action -->
                                     <button id="btn-start-session" class="primary-btn btn-lg w-full">
-                                        <span>Start Writing Session</span>
+                                        <span>Start session</span>
                                         <i data-lucide="play"></i>
                                     </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Danger overlays for Flow Mode / Hardcore -->
-                        <div id="overlay-danger" class="overlay-danger"></div>
-                        <div id="hardcore-countdown" class="hardcore-countdown hidden">
-                            <div class="countdown-warning">STOPPED! FADING IN <span id="countdown-sec">5.0</span>s</div>
-                        </div>
-                </section>
-
-                <!-- SESSION COMPLETE / RESULTS VIEW -->
-                <section id="view-results" class="view">
-                    <div class="results-container glass-card">
-                        <div class="results-header" id="results-header-box">
-                            <div class="status-badge success"><i data-lucide="award"></i> Success</div>
-                            <h2 id="results-title">Session Complete!</h2>
-                            <p id="results-motivation">Excellent work! You entered the flow state and kept writing.</p>
-                        </div>
-
-                        <div class="stats-summary-grid">
-                            <div class="stat-card">
-                                <div class="stat-value" id="res-stat-words">0</div>
-                                <div class="stat-label">Words Written</div>
-                            </div>
-                            <div class="stat-card">
-                                <div class="stat-value" id="res-stat-wpm">0</div>
-                                <div class="stat-label">Avg WPM</div>
-                            </div>
-                            <div class="stat-card">
-                                <div class="stat-value" id="res-stat-time">0m</div>
-                                <div class="stat-label">Time Engaged</div>
-                            </div>
-                            <div class="stat-card">
-                                <div class="stat-value" id="res-stat-goal">100%</div>
-                                <div class="stat-label">Goal Achieved</div>
-                            </div>
-                        </div>
-
-                        <!-- Velocity visual graph -->
-                        <div class="graph-card">
-                            <h3>Writing Velocity (Words per minute over time)</h3>
-                            <div class="graph-container">
-                                <svg id="velocity-svg" viewBox="0 0 500 150" preserveAspectRatio="none">
-                                    <!-- Paths injected via JS -->
-                                </svg>
-                            </div>
-                        </div>
-
-                        <!-- Actions -->
-                        <div class="results-actions">
-                            <button id="btn-copy-result" class="secondary-btn">
-                                <i data-lucide="copy"></i> Copy to Clipboard
-                            </button>
-                            <div class="dropdown-export" style="position: relative;">
-                                <button id="btn-export" class="secondary-btn">
-                                    <i data-lucide="download"></i> Export Document <i data-lucide="chevron-down"
-                                        style="width: 14px; margin-left: 4px;"></i>
-                                </button>
-                                <div class="dropdown-menu" id="export-menu">
-                                    <button class="dropdown-item" id="export-md">Markdown (.md)</button>
-                                    <button class="dropdown-item" id="export-txt">Plain Text (.txt)</button>
-                                    <button class="dropdown-item" id="export-html">Web Page (.html)</button>
-                                    <button class="dropdown-item" id="export-rtf">Rich Text (.rtf)</button>
-                                    <button class="dropdown-item" id="export-docx">Word Document (.docx)</button>
-                                    <button class="dropdown-item" id="export-epub">EPUB Publication (.epub)</button>
-                                    <button class="dropdown-item" id="export-pdf">PDF Document (.pdf)</button>
-                                </div>
-                            </div>
-                            <div class="spacer"></div>
-                            <button id="btn-home" class="primary-btn">
-                                <span>Return to Dashboard</span>
-                                <i data-lucide="home"></i>
-                            </button>
-                        </div>
-
-                        <!-- Preview of what was written -->
-                        <div class="writing-preview-card" id="results-preview-box">
-                            <h3>Session Preview</h3>
-                            <div class="preview-text" id="results-preview-text">
-                                Preview of your text goes here...
-                            </div>
-                        </div>
-                    </div>
-                </section>
-            </main>
+                </div>
+            </aside>
         </div>
+
+        <footer class="status-bar project-only">
+            <span id="editor-footer-words"></span>
+            <span id="status-reading"></span>
+            <span id="status-save" role="status"></span>
+            <span class="spacer"></span>
+            <button id="daily-goal-widget" title="Writing history"><span id="daily-goal-text"></span><span class="meter"><span></span></span></button>
+            <button id="btn-typewriter-scroll" title="Typewriter scrolling: keep the current line in place" aria-pressed="false"><i data-lucide="align-vertical-justify-center"></i></button>
+            <select id="zoom-select" title="Text zoom" aria-label="Text zoom">
+                <option value="0.8">80%</option><option value="0.9">90%</option><option value="1" selected>100%</option><option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option><option value="1.75">175%</option><option value="2">200%</option>
+            </select>
+        </footer>
     </div>
+
+    <div id="toasts"></div>
+    <dialog id="palette" aria-label="Go to document or command">
+        <input type="text" id="palette-input" placeholder="Go to a document or run a command" aria-label="Search documents and commands" role="combobox" aria-expanded="true" aria-controls="palette-list" autocomplete="off">
+        <ul id="palette-list" role="listbox"></ul>
+    </dialog>
 
     <!-- SETTINGS MODAL / SIDEBAR -->
     <div class="modal-backdrop" id="modal-settings-backdrop">
         <div class="modal-card">
             <div class="modal-header">
-                <h3><i data-lucide="settings"></i> Application Settings</h3>
+                <h3><i data-lucide="settings"></i> Settings</h3>
                 <button class="modal-close" id="btn-close-settings"><i data-lucide="x"></i></button>
             </div>
             <div class="modal-body">
                 <div class="settings-section">
-                    <h4>Audio Synth Configuration</h4>
+                    <h4>Sound</h4>
                     <div class="settings-control">
                         <div class="flex-between">
-                            <label for="volume-typewriter">Typewriter Keystroke Volume</label>
+                            <label for="volume-typewriter">Typing volume</label>
                             <span class="range-val" id="val-vol-typewriter">75%</span>
                         </div>
                         <input type="range" id="volume-typewriter" min="0" max="100" value="75">
                     </div>
                     <div class="settings-control">
-                        <label for="typewriter-profile">Keystroke Sound Profile</label>
-                        <select id="typewriter-profile" class="custom-select">
-                            <option value="mechanical">Mechanical (Tactile Switches)</option>
-                            <option value="vintage">Classic Typewriter (Metal & Heavy)</option>
-                            <option value="bubble">Chippy Bubble (Softer Clicks)</option>
-                        </select>
-                    </div>
-                    <div class="settings-control">
                         <div class="flex-between">
-                            <label for="volume-ambient">Ambient Noise Volume</label>
+                            <label for="volume-ambient">Background noise volume</label>
                             <span class="range-val" id="val-vol-ambient">40%</span>
                         </div>
                         <input type="range" id="volume-ambient" min="0" max="100" value="40">
@@ -640,32 +596,31 @@
 
                 <div class="settings-section">
                     <h4>Appearance</h4>
-                    <div class="settings-control">
-                        <label class="checkbox-label">
-                            <input type="checkbox" id="chk-dark-mode" checked>
-                            <span>Enable Dark Mode</span>
-                        </label>
+                    <div class="toggle-group" id="theme-toggle">
+                        <button class="toggle-btn" data-theme="light">Light</button>
+                        <button class="toggle-btn" data-theme="paper">Paper</button>
+                        <button class="toggle-btn" data-theme="dark">Dark</button>
                     </div>
                 </div>
 
                 <div class="settings-section">
-                    <h4>Writing Preferences</h4>
+                    <h4>Writing</h4>
                     <div class="settings-control">
                         <label class="checkbox-label">
                             <input type="checkbox" id="chk-typewriter-bell" checked>
-                            <span>Play carriage return bell on paragraphs</span>
+                            <span>Ring a bell at each new paragraph (with typing sounds on)</span>
                         </label>
                     </div>
                     <div class="settings-control">
                         <label class="checkbox-label">
-                            <input type="checkbox" id="chk-auto-save" checked>
-                            <span>Auto-save writing directly to documents</span>
+                            <input type="checkbox" id="chk-spellcheck">
+                            <span>Check spelling while you type</span>
                         </label>
                     </div>
                 </div>
             </div>
             <div class="modal-footer">
-                <button class="primary-btn w-full" id="btn-save-settings">Save & Close</button>
+                <button class="primary-btn w-full" id="btn-save-settings">Done</button>
             </div>
         </div>
     </div>
@@ -674,7 +629,7 @@
     <div class="modal-backdrop" id="modal-calendar-backdrop">
         <div class="modal-card calendar-modal-card">
             <div class="modal-header">
-                <h3><i data-lucide="calendar"></i> Daily Writing Output</h3>
+                <h3><i data-lucide="calendar"></i> Writing history</h3>
                 <button class="modal-close" id="btn-close-calendar"><i data-lucide="x"></i></button>
             </div>
             <div class="modal-body">
@@ -706,17 +661,17 @@
                     </div>
                 </div>
                 
-                <div class="calendar-goal-settings" style="margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--border-color);">
-                    <h4 style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 10px; text-transform: uppercase; letter-spacing: 0.5px;">Daily Goal Settings</h4>
+                <div class="settings-section calendar-goal-settings" style="margin-top: 20px; padding-top: 15px; border-top: 1px solid var(--border-color);">
+                    <h4>Daily goal</h4>
                     <div class="settings-control" style="margin-bottom: 12px;">
                         <label class="checkbox-label">
                             <input type="checkbox" id="chk-show-daily-goal" checked>
-                            <span>Show daily word count goal widget</span>
+                            <span>Show today’s goal in the status bar</span>
                         </label>
                     </div>
                     <div class="settings-control">
                         <div class="flex-between">
-                            <label for="input-daily-goal">Daily Word Goal</label>
+                            <label for="input-daily-goal">Words per day</label>
                         </div>
                         <input type="number" id="input-daily-goal" class="rename-input" min="0" max="100000" value="500" style="padding: 8px; margin-top: 8px; width: 100%;">
                     </div>
@@ -729,7 +684,7 @@
     <div class="modal-backdrop" id="modal-doc-stats-backdrop" style="display: none;">
         <div class="modal-card" style="max-width: 420px;">
             <div class="modal-header">
-                <h2>Document Statistics</h2>
+                <h3>Document statistics</h3>
                 <button class="modal-close" id="btn-close-doc-stats"><i data-lucide="x"></i></button>
             </div>
             <div class="modal-body" style="padding: 15px 0 5px;">
@@ -768,32 +723,6 @@
         </div>
     </div>
 
-    <!-- Scripts -->
-    <!-- Core -->
-    <script src="js/core/state.js"></script>
-    <script src="js/core/dom.js"></script>
-    <script src="js/core/utils.js"></script>
-    <script src="js/core/storage.js"></script>
-    <script src="js/core/menu-handler.js"></script>
-    
-    <!-- Services -->
-    <script src="js/services/audio.js"></script>
-    <script src="js/services/ui.js"></script>
-    <script src="js/services/settings.js?v=4"></script>
-    
-    <!-- Features -->
-    <script src="js/features/workspaces/workspaces.js"></script>
-    <script src="js/features/sidebar/sidebar.js"></script>
-    <script src="js/features/sidebar/file-operations.js"></script>
-    <script src="js/features/editor/editor.js"></script>
-    <script src="js/features/editor/danger.js"></script>
-    <script src="js/features/editor/stats.js"></script>
-    <script src="js/features/editor/export.js"></script>
-    <script src="js/features/editor/compile-ui.js"></script>
-    
-    <!-- Entry Point -->
-    <script src="js/main.js?v=4"></script>
-    
     <!-- COMPILE / EXPORT MODAL -->
     <div class="modal-backdrop" id="modal-compile-backdrop">
         <div class="modal-card modal-large" style="max-width: 800px; width: 90%; max-height: 90vh;">
@@ -817,6 +746,7 @@
                                     <option value="docx">Word Document (.docx)</option>
                                     <option value="epub">EPUB Publication (.epub)</option>
                                     <option value="pdf">PDF Document (.pdf)</option>
+                                    <option value="tex">LaTeX (.tex)</option>
                                 </select>
                             </div>
                         </div>
@@ -943,20 +873,41 @@
         </div>
     </div>
 
-    <!-- Daily Goal Widget & Tab -->
-    <button id="btn-show-daily-goal-tab" class="goal-tab-handle" title="Show Goal">
-        <i data-lucide="chevron-left"></i><span style="font-size: 10px; margin-left: 4px; font-weight: bold; color: var(--text-muted);">GOAL</span>
-    </button>
-    <div id="daily-goal-widget" class="glass-card" style="position: fixed; bottom: 20px; right: 20px; z-index: 1000; padding: 12px 20px; border-radius: 12px; display: flex; align-items: center; gap: 15px; box-shadow: 0 4px 12px rgba(0,0,0,0.2);">
-        <div style="display: flex; flex-direction: column;">
-            <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); margin-bottom: 4px; font-weight: bold;">Daily Goal</span>
-            <strong id="daily-goal-text" style="font-size: 1.1rem; color: var(--text-color);">0 / 500</strong>
-        </div>
-        <button id="btn-hide-daily-goal" class="icon-button" style="padding: 4px; margin-left: auto;" title="Hide Goal"><i data-lucide="chevron-right"></i></button>
-    </div>
-
     <!-- Hidden Print Container -->
     <div id="print-manuscript-container" class="print-only"></div>
+
+    <!-- Scripts -->
+    <!-- Core -->
+    <script src="js/core/state.js"></script>
+    <script src="js/core/dom.js"></script>
+    <script src="js/core/utils.js"></script>
+    <script src="js/core/storage.js"></script>
+    <script src="js/core/snapshots.js"></script>
+    <script src="js/core/menu-handler.js"></script>
+    
+    <!-- Services -->
+    <script src="js/services/audio.js"></script>
+    <script src="js/services/ui.js"></script>
+    <script src="js/services/settings.js"></script>
+    
+    <!-- Features -->
+    <script src="js/features/workspaces/workspaces.js"></script>
+    <script src="js/features/editor/formats.js"></script>
+    <script src="js/features/templates/templates.js"></script>
+    <script src="js/features/sidebar/sidebar.js"></script>
+    <script src="js/features/sidebar/file-operations.js"></script>
+    <script src="js/features/planning/planning.js"></script>
+    <script src="js/features/inspector/inspector.js"></script>
+    <script src="js/features/palette/palette.js"></script>
+    <script src="js/features/editor/editor.js"></script>
+    <script src="js/features/editor/danger.js"></script>
+    <script src="js/features/editor/stats.js"></script>
+    <script src="js/features/editor/find.js"></script>
+    <script src="js/features/editor/export.js"></script>
+    <script src="js/features/editor/compile-ui.js"></script>
+    
+    <!-- Entry Point -->
+    <script src="js/main.js"></script>
 </body>
 
 </html>

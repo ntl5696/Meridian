@@ -1,145 +1,125 @@
 window.FS.workspaces = {
     getWorkspaces: function () {
-        const raw = localStorage.getItem('flowstate_workspaces');
-        if (!raw) return [];
-        try {
-            return JSON.parse(raw);
-        } catch (e) {
-            return [];
+        return [...window.FS.storage.projects.values()].map(p => cloneData(p.workspace));
+    },
+
+    updateWorkspace: function (id, patch) {
+        const p = window.FS.storage._load(id);
+        if (!p) return;
+        Object.assign(p.workspace, patch);
+        window.FS.storage._touch(p);
+    },
+
+    createWorkspace: async function () {
+        const choice = await window.FS.templates.pick();
+        if (!choice) return;
+        const { template, name } = choice;
+        const now = Date.now();
+        const id = 'ws_' + now;
+        const { workspace, ...data } = window.FS.templates.build(template, now);
+        window.FS.storage.putProject(Object.assign({ id, name, createdAt: now }, workspace), data);
+        this.openWorkspace(id);
+    },
+
+    renameWorkspace: async function (id) {
+        const ws = this.getWorkspaces().find(w => w.id === id);
+        const name = await window.FS.ui.dialog({ title: 'Rename project', input: { value: ws.name }, confirmLabel: 'Rename' });
+        if (!name) return;
+        this.updateWorkspace(id, { name });
+        this.renderWorkspacesList();
+    },
+
+    deleteWorkspace: async function (id) {
+        const { storage, state, ui } = window.FS;
+        const ws = this.getWorkspaces().find(w => w.id === id);
+        const ok = await ui.dialog({
+            title: `Delete “${ws.name}”?`,
+            body: 'The project folder moves to the Recycle Bin, with every document, note and snapshot in it. Its backups stay in the Backups folder.',
+            confirmLabel: 'Delete project', danger: true
+        });
+        if (!ok) return;
+        await storage.flush();
+        const res = await window.electronAPI.store.remove(id);
+        if (!res.ok) return ui.toast('The project could not be deleted: ' + res.error, { danger: true });
+        storage.projects.delete(id);
+        // The copy that version 1 kept in browser storage, if there was one.
+        ['documents', 'folders', 'trash', 'compile_exclusions'].forEach(kind => localStorage.removeItem(`flowstate_${kind}_${id}`));
+        if (state.activeWorkspaceId === id) {
+            state.activeWorkspaceId = null;
+            state.activeDocId = null;
         }
-    },
-
-    saveWorkspaces: function (workspaces) {
-        localStorage.setItem('flowstate_workspaces', JSON.stringify(workspaces));
-    },
-
-    createWorkspace: function () {
-        this._showCustomPrompt("Enter a name for your new Book/Workspace:", (name) => {
-            if (!name || name.trim() === '') return;
-
-            const workspaces = this.getWorkspaces();
-            const newId = 'ws_' + Date.now();
-            workspaces.push({ id: newId, name: name.trim(), createdAt: Date.now() });
-            this.saveWorkspaces(workspaces);
-
-            this.openWorkspace(newId);
-        });
-    },
-
-    _showCustomPrompt: function (message, callback) {
-        const backdrop = document.createElement('div');
-        backdrop.className = 'modal-backdrop active';
-        backdrop.style.display = 'flex';
-        backdrop.style.zIndex = '9999';
-
-        const card = document.createElement('div');
-        card.className = 'modal-card';
-        card.style.maxWidth = '400px';
-
-        const header = document.createElement('div');
-        header.className = 'modal-header';
-        header.innerHTML = `<h3>${message}</h3>`;
-
-        const body = document.createElement('div');
-        body.className = 'modal-body';
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.style.width = '100%';
-        input.style.padding = '10px';
-        input.style.marginBottom = '20px';
-        input.style.border = '1px solid var(--border-color, #ccc)';
-        input.style.borderRadius = '5px';
-        input.style.background = 'var(--bg-color, #fff)';
-        input.style.color = 'var(--text-color, #000)';
-
-        const footer = document.createElement('div');
-        footer.className = 'modal-footer';
-        footer.style.display = 'flex';
-        footer.style.justifyContent = 'flex-end';
-        footer.style.gap = '10px';
-
-        const btnCancel = document.createElement('button');
-        btnCancel.textContent = 'Cancel';
-        btnCancel.style.padding = '8px 16px';
-
-        const btnOk = document.createElement('button');
-        btnOk.textContent = 'OK';
-        btnOk.style.padding = '8px 16px';
-        btnOk.style.background = 'var(--primary-color, #007bff)';
-        btnOk.style.color = 'white';
-        btnOk.style.border = 'none';
-        btnOk.style.borderRadius = '5px';
-        btnOk.style.cursor = 'pointer';
-
-        footer.appendChild(btnCancel);
-        footer.appendChild(btnOk);
-
-        body.appendChild(input);
-        card.appendChild(header);
-        card.appendChild(body);
-        card.appendChild(footer);
-        backdrop.appendChild(card);
-        document.body.appendChild(backdrop);
-
-        input.focus();
-
-        const close = (val) => {
-            if (document.body.contains(backdrop)) {
-                document.body.removeChild(backdrop);
-            }
-            callback(val);
-        };
-
-        btnCancel.addEventListener('click', () => close(null));
-        btnOk.addEventListener('click', () => close(input.value));
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') close(input.value);
-            if (e.key === 'Escape') close(null);
-        });
+        this.renderWorkspacesList();
     },
 
     openWorkspace: function (id) {
-        const workspaces = this.getWorkspaces();
-        const ws = workspaces.find(w => w.id === id);
-        if (!ws) return;
+        const { state, sidebar, storage, dom, ui } = window.FS;
+        try {
+            if (!storage._load(id)) return;
+        } catch (e) {
+            return ui.toast('This project could not be opened: ' + e.message, { danger: true });
+        }
+        const ws = this.getWorkspaces().find(w => w.id === id);
+        window.electronAPI.store.autoBackup(id).then(res => {
+            if (!res.ok) ui.toast('Today’s automatic backup failed: ' + res.error, { danger: true });
+        });
 
-        window.FS.state.activeWorkspaceId = id;
+        state.activeWorkspaceId = id;
+        state.activeDocId = null;
+        state.scopeFolderId = null;
+        state.searchQuery = '';
+        dom.sidebarSearchInput.value = '';
+        this.updateWorkspace(id, { openedAt: Date.now() });
+        window.FS.formats.apply();
 
-        window.FS.ui.switchView('main');
-        window.FS.sidebar.renderSidebarTree();
-
-        docs = window.FS.storage.getDocumentsFromStorage();
-        if (docs.length > 0) {
-            window.FS.sidebar.selectDocument(docs[0].id);
-        } else if (window.FS.sidebar.clearActiveDocument) {
-            window.FS.sidebar.clearActiveDocument();
+        ui.switchView('main');
+        const docs = storage.getGroups().flatMap(g => g.docs);
+        const last = docs.find(d => d.id === ws.lastDocId) || docs[0];
+        if (last) {
+            sidebar.selectDocument(last.id);
+        } else {
+            ui.setMode('write');
+            sidebar.clearActiveDocument();
+            sidebar.renderSidebarTree();
         }
     },
 
     renderWorkspacesList: function () {
         const container = document.getElementById('workspaces-list');
-        if (!container) return;
+        const { storage, utils, ui } = window.FS;
+        const workspaces = this.getWorkspaces()
+            .map(ws => Object.assign({}, ws, storage.summary(ws.id)))
+            .sort((a, b) => Math.max(b.openedAt || 0, b.edited) - Math.max(a.openedAt || 0, a.edited));
 
-        const workspaces = this.getWorkspaces();
+        document.getElementById('view-home').classList.toggle('first-run', !workspaces.length);
+        document.getElementById('projects-path').textContent = storage.root;
         container.innerHTML = '';
-
-        if (workspaces.length === 0) {
-            container.innerHTML = '<p class="home-help">No books created yet. Click above to start!</p>';
-            return;
-        }
-
         workspaces.forEach(ws => {
-            const btn = document.createElement('button');
-            btn.className = 'workspace-card';
-            btn.innerHTML = `
-                <i data-lucide="book"></i>
-                <span>${window.FS.utils.escapeHtml(ws.name)}</span>
-            `;
-            btn.addEventListener('click', () => this.openWorkspace(ws.id));
-            container.appendChild(btn);
+            const card = document.createElement('div');
+            card.className = 'workspace-card';
+            card.innerHTML = `
+                <button class="workspace-open">
+                    <strong>${utils.escapeHtml(ws.name)}</strong>
+                    <span>${utils.plural(ws.words, 'word')} in ${utils.plural(ws.docs, 'document')}</span>
+                    <small>Edited ${utils.formatDate(ws.edited)}</small>
+                </button>
+                <button class="icon-button" title="Project options"><i data-lucide="ellipsis"></i></button>`;
+            card.querySelector('.workspace-open').addEventListener('click', () => this.openWorkspace(ws.id));
+            const menu = (x, y) => ui.contextMenu(x, y, [
+                { label: 'Open', icon: 'book-open', action: () => this.openWorkspace(ws.id) },
+                { label: 'Rename', icon: 'pencil', action: () => this.renameWorkspace(ws.id) },
+                { label: 'Export backup', icon: 'hard-drive-download', action: () => this.backupBook(ws.id) },
+                { label: 'Show files', icon: 'folder-open', action: () => storage.reveal(ws.id) },
+                '-',
+                { label: 'Delete project', icon: 'trash-2', danger: true, action: () => this.deleteWorkspace(ws.id) }
+            ]);
+            card.querySelector('.icon-button').addEventListener('click', (e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                menu(r.left, r.bottom + 4);
+            });
+            card.addEventListener('contextmenu', (e) => { e.preventDefault(); menu(e.clientX, e.clientY); });
+            container.appendChild(card);
         });
-
-        if (window.lucide) window.lucide.createIcons();
+        ui.icons();
     },
 
     exportBook: function (format = 'md') {
@@ -160,7 +140,6 @@ window.FS.workspaces = {
         const includeDocTitles = options.hasOwnProperty('includeDocTitles') ? options.includeDocTitles : true;
         const pageBreaksFolders = options.hasOwnProperty('pageBreaksFolders') ? options.pageBreaksFolders : true;
         const separator = options.separator || 'none';
-        const exclusions = options.exclusions || [];
 
         const template = options.template || 'classic';
         const trimSize = options.trimSize || 'letter';
@@ -172,11 +151,53 @@ window.FS.workspaces = {
         const ws = workspaces.find(w => w.id === window.FS.state.activeWorkspaceId);
         const bookName = ws ? ws.name : 'Meridian_Book';
 
-        const folders = window.FS.storage.getFoldersFromStorage();
-        const docs = window.FS.storage.getDocumentsFromStorage().filter(d => !exclusions.includes(d.id));
+        // Folders in reading order, then documents that aren't in any folder.
+        // A folder appears when it, or a folder inside it, holds something to print.
+        const skip = window.FS.storage.getExcludedIds(options.exclusions || []);
+        const sections = window.FS.storage.getGroups().map(g => ({
+            folder: g.folder, depth: g.depth, docs: g.docs.filter(d => !skip.has(d.id))
+        }));
+        const folders = sections.filter((s, i) => {
+            if (!s.folder || skip.has(s.folder.id)) return false;
+            if (s.docs.length) return true;
+            for (let j = i + 1; j < sections.length && sections[j].depth > s.depth; j++) {
+                if (sections[j].docs.length) return true;
+            }
+            return false;
+        }).map(s => Object.assign({}, s.folder, { depth: s.depth }));
+        const docs = sections.flatMap(s => s.docs)
+            .map(d => Object.assign({}, d, { content: window.FS.utils.normalizeContent(d.content) }));
+        const inFolder = new Set(folders.map(f => f.id));
+        const rootFiles = docs.filter(d => !inFolder.has(d.folderId));
+        const level = (base, folder) => Math.min(6, base + (folder ? folder.depth : 0));
+
+        if (!docs.length) {
+            window.FS.ui.toast('Nothing is selected to compile.');
+            return;
+        }
 
         const safeTitle = bookName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
         const filename = `${safeTitle || 'manuscript'}.${format}`;
+
+        const pageFormat = window.FS.formats.DEFS[ws && ws.format];
+        if (format === 'tex') {
+            return window.FS.formats._save(filename, window.FS.formats.latex({
+                title: bookName, author, includeFolderNames, includeDocTitles, article: !!pageFormat,
+                sections: sections.filter(s => s.docs.length || folders.some(f => s.folder && f.id === s.folder.id))
+            }), 'application/x-tex');
+        }
+        if (template === 'format' && pageFormat) {
+            // Headings of folders entered since the previous document.
+            let pending = [];
+            const ordered = [];
+            sections.forEach(s => {
+                if (folders.some(f => s.folder && f.id === s.folder.id)) pending.push(s.folder.name);
+                s.docs.forEach(d => { ordered.push(Object.assign({}, d, { folder: pending })); pending = []; });
+            });
+            return window.FS.formats.compile(pageFormat, {
+                docs: ordered, format, title: bookName, filename, author, includeDocTitles, includeFolderNames
+            });
+        }
 
         let blobContent = '';
         let contentType = 'text/plain';
@@ -231,7 +252,8 @@ window.FS.workspaces = {
             if (!html) return '';
             let sanitizedHtml = cleanContent(html, false);
 
-            let paragraphs = sanitizedHtml.split(/<\/p>\s*/i);
+            // Headings and list items are paragraphs of their own.
+            let paragraphs = sanitizedHtml.split(/<\/(?:p|h[1-6]|li|blockquote)>\s*/i);
             let rtfParagraphs = [];
 
             let paraPrefix = '\\pard\\fi360\\qj ';
@@ -242,7 +264,9 @@ window.FS.workspaces = {
             }
 
             paragraphs.forEach((pStr, idx) => {
+                const isHeading = /<h[1-6]\b/i.test(pStr), isItem = /<li\b/i.test(pStr);
                 let cleanP = pStr.replace(/<p[^>]*>/gi, '').trim();
+                if (!cleanP.replace(/<[^>]+>/g, '').trim()) return;
                 if (cleanP.length > 0) {
                     let currentPrefix = (idx === 0 && (template === 'classic' || template === 'romance')) ? '\\pard\\fi0\\qj ' : paraPrefix;
 
@@ -251,7 +275,15 @@ window.FS.workspaces = {
                                    .replace(/<em[^>]*>(.*?)<\/em>/gi, '___ITALIC_START___$1___ITALIC_END___')
                                    .replace(/<i[^>]*>(.*?)<\/i>/gi, '___ITALIC_START___$1___ITALIC_END___');
 
-                    cleanP = cleanP.replace(/<[^>]+>/g, '');
+                    cleanP = cleanP.replace(/<[^>]+>/g, '')
+                        .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+                    if (isHeading) {
+                        currentPrefix = '\\pard\\fi0\\sb240\\sa120\\ql ';
+                        cleanP = `___BOLD_START___${cleanP}___BOLD_END___`;
+                    } else if (isItem) {
+                        currentPrefix = '\\pard\\li720\\fi-360\\ql ';
+                        cleanP = '\u2022 ' + cleanP;
+                    }
 
                     let rtfCleanP = '';
                     for (let c = 0; c < cleanP.length; c++) {
@@ -383,29 +415,23 @@ window.FS.workspaces = {
             text = text.replace(/<\/font>/gi, '');
             text = text.replace(/<span style="font-size:[^"]*">(.*?)<\/span>/gi, '$1');
             text = text.replace(/(<[a-z0-9]+[^>]*)\s+style="[^"]*"/gi, '$1');
-            text = text.replace(/\b(Patotoato|Basball|Elangated)\b/g, '');
 
-            let trimmed = text.trim();
-
-            if (!trimmed.includes('<p>')) {
-                let paragraphs = trimmed.split(/\r?\n\r?\n+/).map(p => p.trim()).filter(p => p.length > 0);
-                trimmed = paragraphs.map(p => `<p>${p}</p>`).join('\n');
-            } else {
-                let paragraphs = trimmed.split(/<\/p>\s*/i);
-                let cleanedPs = [];
-                paragraphs.forEach(block => {
-                    let b = block.replace(/<p[^>]*>/gi, '').trim();
-                    if (b.length > 0) {
-                        let lines = b.split(/\r?\n/).map(l => l.trim()).filter(l => l.length > 0);
-                        lines.forEach(l => {
-                            cleanedPs.push(`<p>${l}</p>`);
-                        });
-                    }
-                });
-                if (cleanedPs.length > 0) {
-                    trimmed = cleanedPs.join('\n');
+            const tpl = document.createElement('template');
+            tpl.innerHTML = text;
+            const blocks = [];
+            let open = null; // consecutive loose text becomes one paragraph
+            Array.from(tpl.content.childNodes).forEach(n => {
+                if (n.nodeType === 1 && /^(P|H[1-6]|UL|OL|BLOCKQUOTE|DIV)$/.test(n.tagName)) {
+                    open = null;
+                    if (!n.textContent.trim()) return;
+                    blocks.push(n.tagName === 'P' ? `<p>${n.innerHTML.trim()}</p>` : n.outerHTML);
+                } else {
+                    if (!open) { open = document.createElement('p'); blocks.push(open); }
+                    open.appendChild(n.cloneNode(true));
                 }
-            }
+            });
+            const trimmed = blocks
+                .map(b => typeof b === 'string' ? b : b.textContent.trim() ? b.outerHTML : '').filter(Boolean).join('\n');
 
             if (!dropCaps || !enableDropCap) return trimmed;
 
@@ -492,20 +518,7 @@ window.FS.workspaces = {
 
         const cleanMarkdownContent = (htmlStr, enableDropCap = true) => {
             if (!htmlStr) return '';
-            let text = htmlStr;
-
-            text = text.replace(/<span class="grammar-error[^>]*>(.*?)<\/span>/gi, '$1');
-            text = text.replace(/<span style="white-space:\s*pre;?">\s*<\/span>/gi, '');
-            text = text.replace(/\b(Patotoato|Basball|Elangated)\b/g, '');
-            text = text.replace(/<\/p>\s*/gi, '\n\n');
-            text = text.replace(/<br\s*\/?>/gi, '\n');
-            text = text.replace(/<[^>]+>/g, '');
-            text = text.replace(/&nbsp;/g, ' ')
-                       .replace(/&amp;/g, '&')
-                       .replace(/&lt;/g, '<')
-                       .replace(/&gt;/g, '>')
-                       .replace(/&quot;/g, '"')
-                       .replace(/&#39;/g, "'");
+            let text = window.FS.utils.toMarkdown(htmlStr);
 
             text = text.replace(/\n\t+/g, '\n\n');
             text = text.replace(/^\t+/gm, '');
@@ -540,34 +553,25 @@ by ${author}
 
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded) {
-                        if (pageBreaksFolders) {
-                            compiledText += `\n\n<div style="page-break-before: always;"></div>\n\n`;
-                        }
-                        if (includeFolderNames) {
-                            compiledText += `## ${folder.name}\n\n`;
-                        }
-                    }
-                    let scenes = [];
-                    nestedFiles.forEach((doc, idx) => {
-                        let sceneText = '';
-                        if (includeDocTitles) {
-                            sceneText += `\n\n<div style="page-break-before: always;"></div>\n\n### ${doc.title}\n\n`;
-                        }
-                        sceneText += cleanMarkdownContent(doc.content, true);
-                        scenes.push(sceneText);
-                    });
-                    compiledText += scenes.join(getSeparatorText('md')) + `\n\n`;
+                if (pageBreaksFolders) {
+                    compiledText += `\n\n<div style="page-break-before: always;"></div>\n\n`;
                 }
+                if (includeFolderNames) {
+                    compiledText += `${'#'.repeat(level(2, folder))} ${folder.name}\n\n`;
+                }
+                let scenes = [];
+                nestedFiles.forEach((doc, idx) => {
+                    let sceneText = '';
+                    if (includeDocTitles) {
+                        sceneText += `\n\n<div style="page-break-before: always;"></div>\n\n${'#'.repeat(level(3, folder))} ${doc.title}\n\n`;
+                    }
+                    sceneText += cleanMarkdownContent(doc.content, true);
+                    scenes.push(sceneText);
+                });
+                compiledText += scenes.join(getSeparatorText('md')) + `\n\n`;
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
-                if (includeFolderNames) {
-                    compiledText += `## Uncategorized\n\n`;
-                }
                 let scenes = [];
                 rootFiles.forEach((doc, idx) => {
                     let sceneText = '';
@@ -586,20 +590,7 @@ by ${author}
 
         const cleanTxtContent = (htmlStr) => {
             if (!htmlStr) return '';
-            let text = htmlStr;
-
-            text = text.replace(/<span class="grammar-error[^>]*>(.*?)<\/span>/gi, '$1');
-            text = text.replace(/<span style="white-space:\s*pre;?">\s*<\/span>/gi, '');
-            text = text.replace(/\b(Patotoato|Basball|Elangated)\b/g, '');
-            text = text.replace(/<\/p>\s*/gi, '\n\n');
-            text = text.replace(/<br\s*\/?>/gi, '\n');
-            text = text.replace(/<[^>]+>/g, '');
-            text = text.replace(/&nbsp;/g, ' ')
-                       .replace(/&amp;/g, '&')
-                       .replace(/&lt;/g, '<')
-                       .replace(/&gt;/g, '>')
-                       .replace(/&quot;/g, '"')
-                       .replace(/&#39;/g, "'");
+            let text = window.FS.utils.toMarkdown(htmlStr, true);
 
             text = text.replace(/\n\t+/g, '\n\n');
             text = text.replace(/^\t+/gm, '');
@@ -636,29 +627,22 @@ CONTENTS
 
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded && includeFolderNames) {
-                        txt += `\f\n========================================\n${folder.name.toUpperCase()}\n========================================\n\n`;
-                    }
-                    let scenes = [];
-                    nestedFiles.forEach((doc, idx) => {
-                        let sceneText = '';
-                        if (includeDocTitles) {
-                            sceneText += `\f\n${doc.title.toUpperCase()}\n${'-'.repeat(doc.title.length)}\n\n`;
-                        }
-                        sceneText += cleanTxtContent(doc.content);
-                        scenes.push(sceneText);
-                    });
-                    txt += scenes.join('\n\n' + getSeparatorText('txt') + '\n\n') + `\n\n`;
+                if (includeFolderNames) {
+                    txt += `\f\n========================================\n${folder.name.toUpperCase()}\n========================================\n\n`;
                 }
+                let scenes = [];
+                nestedFiles.forEach((doc, idx) => {
+                    let sceneText = '';
+                    if (includeDocTitles) {
+                        sceneText += `\f\n${doc.title.toUpperCase()}\n${'-'.repeat(doc.title.length)}\n\n`;
+                    }
+                    sceneText += cleanTxtContent(doc.content);
+                    scenes.push(sceneText);
+                });
+                txt += scenes.join('\n\n' + getSeparatorText('txt') + '\n\n') + `\n\n`;
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
-                if (includeFolderNames) {
-                    txt += `\f\n========================================\nUNCATEGORIZED\n========================================\n\n`;
-                }
                 let scenes = [];
                 rootFiles.forEach((doc, idx) => {
                     let sceneText = '';
@@ -697,7 +681,7 @@ CONTENTS
 <html>
 <head>
     <meta charset="utf-8">
-    <title>${bookName}</title>
+    <title>${escapeXml(bookName)}</title>
     <style>
         body { 
             font-family: ${template === 'modern' ? "'Merriweather', 'Lora', serif" : (template === 'zen' ? "'Inter', sans-serif" : (template === 'typewriter' ? "'Courier New', Courier, monospace" : "'EB Garamond', 'Georgia', serif"))}; 
@@ -768,13 +752,13 @@ CONTENTS
 </head>
 <body>
     <div class="title-page">
-        <h1>${bookName}</h1>
+        <h1>${escapeXml(bookName)}</h1>
         ${ornamentHtml}
-        <div class="author">by ${author}</div>
+        <div class="author">by ${escapeXml(author)}</div>
     </div>
     
     <div class="copyright-page">
-        <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">Copyright &copy; ${new Date().getFullYear()} by ${author}</p>
+        <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">Copyright &copy; ${new Date().getFullYear()} by ${escapeXml(author)}</p>
         <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt; max-width: 4.5in; margin-left: auto; margin-right: auto; font-size: 9pt; color: #333;">
             All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means, electronic, mechanical, photocopying, recording, scanning, or otherwise without written permission from the publisher. It is illegal to copy this book, post it to a website, or distribute it by any other means without permission.
         </p>
@@ -794,36 +778,29 @@ CONTENTS
 
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded && includeFolderNames) {
-                        let folderClass = pageBreaksFolders ? 'class="folder-break"' : '';
-                        html += `<h2 ${folderClass}>${folder.name}</h2>`;
-                    }
-                    let scenes = [];
-                    nestedFiles.forEach((doc, idx) => {
-                        let sceneText = `<div id="doc-${doc.id}" class="chapter-container">`;
-                        if (includeDocTitles) {
-                            sceneText += `<h3>${doc.title}</h3>\n`;
-                        }
-                        const processedContent = cleanContent(doc.content, true);
-                        sceneText += `<div class="content">${processedContent}</div></div>\n`;
-                        scenes.push(sceneText);
-                    });
-                    html += scenes.join(getSeparatorText('html'));
+                if (includeFolderNames) {
+                    let folderClass = pageBreaksFolders ? 'class="folder-break"' : '';
+                    html += `<h2 ${folderClass}${folder.depth ? ' style="font-size: 1.4em"' : ''}>${escapeXml(folder.name)}</h2>`;
                 }
+                let scenes = [];
+                nestedFiles.forEach((doc, idx) => {
+                    let sceneText = `<div id="doc-${doc.id}" class="chapter-container">`;
+                    if (includeDocTitles) {
+                        sceneText += `<h3>${escapeXml(doc.title)}</h3>\n`;
+                    }
+                    const processedContent = cleanContent(doc.content, true);
+                    sceneText += `<div class="content">${processedContent}</div></div>\n`;
+                    scenes.push(sceneText);
+                });
+                html += scenes.join(getSeparatorText('html'));
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
-                if (includeFolderNames) {
-                    html += `<h2>Uncategorized</h2>`;
-                }
                 let scenes = [];
                 rootFiles.forEach((doc, idx) => {
                     let sceneText = `<div id="doc-${doc.id}" class="chapter-container">`;
                     if (includeDocTitles) {
-                        sceneText += `<h3>${doc.title}</h3>\n`;
+                        sceneText += `<h3>${escapeXml(doc.title)}</h3>\n`;
                     }
                     const processedContent = cleanContent(doc.content, true);
                     sceneText += `<div class="content">${processedContent}</div></div>\n`;
@@ -836,6 +813,7 @@ CONTENTS
             blobContent = html;
             contentType = 'text/html';
         } else if (format === 'rtf') {
+            const rtfText = window.FS.formats.rtfText;
             let fontTbl = '{\\fonttbl{\\f0\\froman\\fcharset0 Georgia;}{\\f1\\fswiss\\fcharset0 Arial;}}';
             if (template === 'typewriter') {
                 fontTbl = '{\\fonttbl{\\f0\\fmodern\\fcharset0 Courier New;}{\\f1\\fmodern\\fcharset0 Courier;}}';
@@ -851,52 +829,43 @@ CONTENTS
             const ornamentText = getOrnamentTextSymbol();
             
             // Title page
-            rtf += `\\pard\\qc\\f0\\fs54\\b ${bookName}\\b0\\par\\fs28 ${ornamentText ? `${ornamentText}\\par ` : ''}by ${author}\\par\\page\n`;
+            rtf += `\\pard\\qc\\f0\\fs54\\b ${rtfText(bookName)}\\b0\\par\\fs28 ${ornamentText ? `${rtfText(ornamentText)}\\par ` : ''}by ${rtfText(author)}\\par\\page\n`;
 
             // Copyright page
-            rtf += `\\pard\\qc\\f0\\fs20 Copyright \\u169? ${new Date().getFullYear()} by ${author}\\par\\par All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means without permission.\\par\\par First edition\\par\\par This book was professionally typeset on Meridian.\\par Find out more at meridian.com\\par\\page\n`;
+            rtf += `\\pard\\qc\\f0\\fs20 Copyright \\u169? ${new Date().getFullYear()} by ${rtfText(author)}\\par\\par All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means without permission.\\par\\par First edition\\par\\par This book was professionally typeset on Meridian.\\par Find out more at meridian.com\\par\\page\n`;
 
             // Contents page
             rtf += `\\pard\\qc\\f0\\fs36\\b Contents\\b0\\par\\par `;
             let currentNum = 1;
             docs.forEach(doc => {
-                rtf += `\\pard\\fi0\\sa120\\ql ${currentNum}. ${doc.title}\\par `;
+                rtf += `\\pard\\fi0\\sa120\\ql ${currentNum}. ${rtfText(doc.title)}\\par `;
                 currentNum++;
             });
             rtf += `\\page\n`;
 
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded) {
-                        if (includeFolderNames) {
-                            rtf += `\\page \\pard\\qc\\f0\\fs36\\b ${folder.name}\\b0\\par\\par\n`;
-                        }
-                    }
-                    let scenes = [];
-                    nestedFiles.forEach((doc, idx) => {
-                        let sceneText = '';
-                        if (includeDocTitles) {
-                            sceneText += `\\page \\pard\\qc\\f0\\fs28\\b ${doc.title}\\b0\\par\\par\n`;
-                        }
-                        sceneText += convertHtmlToRtf(doc.content, true);
-                        scenes.push(sceneText);
-                    });
-                    rtf += scenes.join('\n' + getSeparatorText('rtf') + '\n') + `\n`;
+                if (includeFolderNames) {
+                    rtf += `\\page \\pard\\qc\\f0\\fs36\\b ${rtfText(folder.name)}\\b0\\par\\par\n`;
                 }
+                let scenes = [];
+                nestedFiles.forEach((doc, idx) => {
+                    let sceneText = '';
+                    if (includeDocTitles) {
+                        sceneText += `\\page \\pard\\qc\\f0\\fs28\\b ${rtfText(doc.title)}\\b0\\par\\par\n`;
+                    }
+                    sceneText += convertHtmlToRtf(doc.content, true);
+                    scenes.push(sceneText);
+                });
+                rtf += scenes.join('\n' + getSeparatorText('rtf') + '\n') + `\n`;
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
-                if (includeFolderNames) {
-                    rtf += `\\page \\pard\\qc\\f0\\fs36\\b Uncategorized\\b0\\par\\par\n`;
-                }
                 let scenes = [];
                 rootFiles.forEach((doc, idx) => {
                     let sceneText = '';
                     if (includeDocTitles) {
-                        sceneText += `\\page \\pard\\qc\\f0\\fs28\\b ${doc.title}\\b0\\par\\par\n`;
+                        sceneText += `\\page \\pard\\qc\\f0\\fs28\\b ${rtfText(doc.title)}\\b0\\par\\par\n`;
                     }
                     sceneText += convertHtmlToRtf(doc.content, true);
                     scenes.push(sceneText);
@@ -985,25 +954,19 @@ CONTENTS
             
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded) {
-                        nestedFiles.forEach(doc => {
-                            let docWords = doc.content ? stripHtml(doc.content).split(/\s+/).filter(w => w.length > 0).length : 0;
-                            let chapterPages = Math.max(1, Math.ceil(docWords / 280));
-                            tocItemsHtml += `
-                            <div style="display: flex; justify-content: space-between; font-size: 11pt; border-bottom: 1px dotted #ddd; margin-bottom: 6px;">
-                                <span>${currentNumber} ${escapeXml(doc.title)}</span>
-                                <span style="font-weight: bold;">${currentPage}</span>
-                            </div>`;
-                            currentPage += chapterPages;
-                            currentNumber++;
-                        });
-                    }
-                }
+                nestedFiles.forEach(doc => {
+                    let docWords = doc.content ? stripHtml(doc.content).split(/\s+/).filter(w => w.length > 0).length : 0;
+                    let chapterPages = Math.max(1, Math.ceil(docWords / 280));
+                    tocItemsHtml += `
+                    <div style="display: flex; justify-content: space-between; font-size: 11pt; border-bottom: 1px dotted #ddd; margin-bottom: 6px;">
+                        <span>${currentNumber} ${escapeXml(doc.title)}</span>
+                        <span style="font-weight: bold;">${currentPage}</span>
+                    </div>`;
+                    currentPage += chapterPages;
+                    currentNumber++;
+                });
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
                 rootFiles.forEach(doc => {
                     let docWords = doc.content ? stripHtml(doc.content).split(/\s+/).filter(w => w.length > 0).length : 0;
@@ -1021,7 +984,7 @@ CONTENTS
 <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
 <head>
     <meta charset="utf-8">
-    <title>${bookName}</title>
+    <title>${escapeXml(bookName)}</title>
     <style>
         body { 
             font-family: ${template === 'typewriter' ? "'Courier New', Courier, monospace" : (template === 'modern' ? "'Arial', sans-serif" : "'Times New Roman', serif")}; 
@@ -1077,13 +1040,13 @@ CONTENTS
 </head>
 <body>
     <div class="title-page">
-        <div class="author" style="font-size: 14pt; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 120pt;">${author}</div>
-        <h1>${bookName}</h1>
+        <div class="author" style="font-size: 14pt; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 120pt;">${escapeXml(author)}</div>
+        <h1>${escapeXml(bookName)}</h1>
         ${ornamentHtml}
     </div>
     
     <div class="copyright-page">
-        <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">Copyright &copy; ${new Date().getFullYear()} by ${author}</p>
+        <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">Copyright &copy; ${new Date().getFullYear()} by ${escapeXml(author)}</p>
         <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt; max-width: 4.5in; margin-left: auto; margin-right: auto; font-size: 9pt; color: #333;">
             All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means, electronic, mechanical, photocopying, recording, scanning, or otherwise without written permission from the publisher. It is illegal to copy this book, post it to a website, or distribute it by any other means without permission.
         </p>
@@ -1103,35 +1066,29 @@ CONTENTS
 
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded && includeFolderNames) {
-                        let folderClass = pageBreaksFolders ? 'class="folder-break"' : '';
-                        html += `<h2 ${folderClass}>${folder.name}</h2>`;
-                    }
-                    let scenes = [];
-                    nestedFiles.forEach((doc, idx) => {
-                        let sceneText = '';
-                        if (includeDocTitles) {
-                            sceneText += `<h3 style="page-break-before: always;">${doc.title}</h3>\n`;
-                        }
-                        const processedContent = applyDocxDropCap(doc.content);
-                        sceneText += `<div>${processedContent}</div>\n`;
-                        scenes.push(sceneText);
-                    });
-                    html += scenes.join(getSeparatorText('docx'));
+                if (includeFolderNames) {
+                    let folderClass = pageBreaksFolders ? 'class="folder-break"' : '';
+                    html += `<h2 ${folderClass}${folder.depth ? ' style="font-size: 1.4em"' : ''}>${escapeXml(folder.name)}</h2>`;
                 }
+                let scenes = [];
+                nestedFiles.forEach((doc, idx) => {
+                    let sceneText = '';
+                    if (includeDocTitles) {
+                        sceneText += `<h3 style="page-break-before: always;">${escapeXml(doc.title)}</h3>\n`;
+                    }
+                    const processedContent = applyDocxDropCap(doc.content);
+                    sceneText += `<div>${processedContent}</div>\n`;
+                    scenes.push(sceneText);
+                });
+                html += scenes.join(getSeparatorText('docx'));
             });
 
             if (rootFiles.length > 0) {
-                if (includeFolderNames) {
-                    html += `<h2>Uncategorized</h2>`;
-                }
                 let scenes = [];
                 rootFiles.forEach((doc, idx) => {
                     let sceneText = '';
                     if (includeDocTitles) {
-                        sceneText += `<h3 style="page-break-before: always;">${doc.title}</h3>\n`;
+                        sceneText += `<h3 style="page-break-before: always;">${escapeXml(doc.title)}</h3>\n`;
                     }
                     const processedContent = applyDocxDropCap(doc.content);
                     sceneText += `<div>${processedContent}</div>\n`;
@@ -1143,7 +1100,7 @@ CONTENTS
             html += `</body>\n</html>`;
 
             if (typeof JSZip === 'undefined') {
-                alert("JSZip library failed to load. Please check your internet connection.");
+                window.FS.ui.toast('The export library did not load. Restart Meridian and try again.', { danger: true });
                 return;
             }
 
@@ -1193,7 +1150,7 @@ CONTENTS
                 }, 100);
             }).catch(err => {
                 console.error("DOCX compile failed", err);
-                alert("Failed to compile DOCX: " + err.message);
+                window.FS.ui.toast('Failed to compile DOCX: ' + err.message, { danger: true });
             });
             return;
         } else if (format === 'pdf') {
@@ -1284,25 +1241,19 @@ CONTENTS
             
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded) {
-                        nestedFiles.forEach(doc => {
-                            let docWords = doc.content ? stripHtml(doc.content).split(/\s+/).filter(w => w.length > 0).length : 0;
-                            let chapterPages = Math.max(1, Math.ceil(docWords / 280));
-                            tocItemsHtml += `
-                            <div class="toc-item" style="display: flex; justify-content: space-between; font-size: 11pt; border-bottom: 1px dotted #ddd; margin-bottom: 6px; font-family: inherit;">
-                                <span style="background: white; padding-right: 5px;">${currentNumber} ${escapeXml(doc.title)}</span>
-                                <span style="background: white; padding-left: 5px; font-weight: bold;">${currentPage}</span>
-                            </div>`;
-                            currentPage += chapterPages;
-                            currentNumber++;
-                        });
-                    }
-                }
+                nestedFiles.forEach(doc => {
+                    let docWords = doc.content ? stripHtml(doc.content).split(/\s+/).filter(w => w.length > 0).length : 0;
+                    let chapterPages = Math.max(1, Math.ceil(docWords / 280));
+                    tocItemsHtml += `
+                    <div class="toc-item" style="display: flex; justify-content: space-between; font-size: 11pt; border-bottom: 1px dotted #ddd; margin-bottom: 6px; font-family: inherit;">
+                        <span style="background: white; padding-right: 5px;">${currentNumber} ${escapeXml(doc.title)}</span>
+                        <span style="background: white; padding-left: 5px; font-weight: bold;">${currentPage}</span>
+                    </div>`;
+                    currentPage += chapterPages;
+                    currentNumber++;
+                });
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
                 rootFiles.forEach(doc => {
                     let docWords = doc.content ? stripHtml(doc.content).split(/\s+/).filter(w => w.length > 0).length : 0;
@@ -1318,13 +1269,13 @@ CONTENTS
 
             let html = `
 <div class="title-page">
-    <div class="author" style="font-size: 14pt; text-transform: uppercase; letter-spacing: 2px; margin-top: 1.5in; margin-bottom: 1.2in;">${author}</div>
-    <h1>${bookName}</h1>
+    <div class="author" style="font-size: 14pt; text-transform: uppercase; letter-spacing: 2px; margin-top: 1.5in; margin-bottom: 1.2in;">${escapeXml(author)}</div>
+    <h1>${escapeXml(bookName)}</h1>
     ${ornamentHtml}
 </div>
 
 <div class="copyright-page" style="page-break-before: always; page-break-after: always; display: block; text-align: center; font-size: 10pt; line-height: 1.6; background: white; position: relative; z-index: 200; padding-top: 2in; box-sizing: border-box; min-height: 90vh;">
-    <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">Copyright &copy; ${new Date().getFullYear()} by ${author}</p>
+    <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt;">Copyright &copy; ${new Date().getFullYear()} by ${escapeXml(author)}</p>
     <p style="text-indent: 0 !important; text-align: center; margin-bottom: 24pt; max-width: 4.5in; margin-left: auto; margin-right: auto; font-size: 9pt; color: #333;">
         All rights reserved. No part of this publication may be reproduced, stored, or transmitted in any form or by any means, electronic, mechanical, photocopying, recording, scanning, or otherwise without written permission from the publisher. It is illegal to copy this book, post it to a website, or distribute it by any other means without permission.
     </p>
@@ -1344,37 +1295,31 @@ CONTENTS
 
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded && includeFolderNames) {
-                        let headerClass = pageBreaksFolders ? 'pdf-folder-header' : 'pdf-folder-header-nobreak';
-                        html += `<div class="${headerClass}">${folder.name}</div>`;
-                    }
-                    let scenes = [];
-                    nestedFiles.forEach((doc, idx) => {
-                        let avoidBreakStyle = (idx === 0) ? 'style="page-break-before: avoid;"' : '';
-                        let sceneText = `<div class="pdf-chapter-container" ${avoidBreakStyle}>`;
-                        if (includeDocTitles) {
-                            sceneText += `<div class="pdf-doc-header">${doc.title}</div>`;
-                        }
-                        const processedContent = applyDropCap(doc.content);
-                        sceneText += `<div class="pdf-content">${processedContent}</div>`;
-                        sceneText += '</div>';
-                        scenes.push(sceneText);
-                    });
-                    html += scenes.join('');
+                if (includeFolderNames) {
+                    let headerClass = pageBreaksFolders ? 'pdf-folder-header' : 'pdf-folder-header-nobreak';
+                    html += `<div class="${headerClass}"${folder.depth ? ' style="font-size: 1.4em"' : ''}>${escapeXml(folder.name)}</div>`;
                 }
+                let scenes = [];
+                nestedFiles.forEach((doc, idx) => {
+                    let avoidBreakStyle = (idx === 0 && includeFolderNames) ? 'style="page-break-before: avoid;"' : '';
+                    let sceneText = `<div class="pdf-chapter-container" ${avoidBreakStyle}>`;
+                    if (includeDocTitles) {
+                        sceneText += `<div class="pdf-doc-header">${escapeXml(doc.title)}</div>`;
+                    }
+                    const processedContent = applyDropCap(doc.content);
+                    sceneText += `<div class="pdf-content">${processedContent}</div>`;
+                    sceneText += '</div>';
+                    scenes.push(sceneText);
+                });
+                html += scenes.join('');
             });
 
             if (rootFiles.length > 0) {
-                if (includeFolderNames) {
-                    html += `<div class="pdf-folder-header-nobreak">Uncategorized</div>`;
-                }
                 let scenes = [];
                 rootFiles.forEach((doc, idx) => {
                     let sceneText = '<div class="pdf-chapter-container">';
                     if (includeDocTitles) {
-                        sceneText += `<div class="pdf-doc-header">${doc.title}</div>`;
+                        sceneText += `<div class="pdf-doc-header">${escapeXml(doc.title)}</div>`;
                     }
                     const processedContent = applyDropCap(doc.content);
                     sceneText += `<div class="pdf-content">${processedContent}</div>`;
@@ -1451,7 +1396,7 @@ CONTENTS
                         });
                     } catch (err) {
                         console.error('Direct PDF export failed:', err);
-                        alert('Failed to export PDF: ' + err.message);
+                        window.FS.ui.toast('Failed to export PDF: ' + err.message, { danger: true });
                     } finally {
                         printContainer.innerHTML = '';
                         const tempStyle = document.getElementById('temp-pdf-print-size-style');
@@ -1482,7 +1427,7 @@ CONTENTS
             return;
         } else if (format === 'epub') {
             if (typeof JSZip === 'undefined') {
-                alert("JSZip library failed to load. Please check your internet connection.");
+                window.FS.ui.toast('The export library did not load. Restart Meridian and try again.', { danger: true });
                 return;
             }
 
@@ -1497,6 +1442,7 @@ CONTENTS
 </container>`);
 
             const oebps = zip.folder("OEBPS");
+            const folderPages = pageBreaksFolders && includeFolderNames;
 
             // Generate stylesheet matching selected template
             oebps.file("stylesheet.css", `body { 
@@ -1621,19 +1567,18 @@ p:first-of-type { text-indent: 0; }
             let epubChapterIdx = 3;
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded) {
-                        if (pageBreaksFolders) {
-                            epubTocHtml += `<p style="text-indent: 0; font-weight: bold; margin-top: 10px;"><a href="chap_${epubChapterIdx}.xhtml" style="text-decoration: none; color: inherit;">${escapeXml(folder.name)}</a></p>\n`;
-                            epubChapterIdx++;
-                        }
-                        nestedFiles.forEach(doc => {
-                            epubTocHtml += `<p style="text-indent: 1.5em; margin-bottom: 4px;"><a href="chap_${epubChapterIdx}.xhtml" style="text-decoration: none; color: inherit;">${escapeXml(doc.title)}</a></p>\n`;
-                            epubChapterIdx++;
-                        });
-                    }
+                if (folderPages) {
+                    epubTocHtml += `<p style="text-indent: 0; font-weight: bold; margin-top: 10px;"><a href="chap_${epubChapterIdx}.xhtml" style="text-decoration: none; color: inherit;">${escapeXml(folder.name)}</a></p>\n`;
+                    epubChapterIdx++;
                 }
+                nestedFiles.forEach(doc => {
+                    epubTocHtml += `<p style="text-indent: 1.5em; margin-bottom: 4px;"><a href="chap_${epubChapterIdx}.xhtml" style="text-decoration: none; color: inherit;">${escapeXml(doc.title)}</a></p>\n`;
+                    epubChapterIdx++;
+                });
+            });
+            rootFiles.forEach(doc => {
+                epubTocHtml += `<p style="text-indent: 0; margin-bottom: 4px;"><a href="chap_${epubChapterIdx}.xhtml" style="text-decoration: none; color: inherit;">${escapeXml(doc.title)}</a></p>\n`;
+                epubChapterIdx++;
             });
             
             epubTocHtml += `
@@ -1646,74 +1591,73 @@ p:first-of-type { text-indent: 0; }
             manifestItems.push(`<item id="toc" href="toc.xhtml" media-type="application/xhtml+xml"/>`);
             spineItems.push(`<itemref idref="toc"/>`);
 
+            let headings = []; // folder names waiting for the next document
             folders.forEach(folder => {
                 let nestedFiles = docs.filter(d => d.folderId === folder.id);
-                if (nestedFiles.length > 0) {
-                    const isFolderExcluded = exclusions.includes(folder.id);
-                    if (!isFolderExcluded && pageBreaksFolders) {
-                        const id = `chap_${chapterIndex}`;
-                        const folderFilename = `chap_${chapterIndex}.xhtml`;
+                if (!folderPages && includeFolderNames) headings.push(folder);
+                if (folderPages) {
+                    const id = `chap_${chapterIndex}`;
+                    const folderFilename = `chap_${chapterIndex}.xhtml`;
 
-                        let folderHtml = `<?xml version="1.0" encoding="utf-8"?>
+                    let folderHtml = `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
-    <title>${escapeXml(folder.name)}</title>
-    <link rel="stylesheet" href="stylesheet.css" type="text/css"/>
+<title>${escapeXml(folder.name)}</title>
+<link rel="stylesheet" href="stylesheet.css" type="text/css"/>
 </head>
 <body>
-    <div style="text-align: center; margin-top: 35%;">
-        <h2>${escapeXml(folder.name)}</h2>
-    </div>
+<div style="text-align: center; margin-top: 35%;">
+    <h2>${escapeXml(folder.name)}</h2>
+</div>
 </body>
 </html>`;
 
-                        oebps.file(folderFilename, folderHtml);
-                        manifestItems.push(`<item id="${id}" href="${folderFilename}" media-type="application/xhtml+xml"/>`);
-                        spineItems.push(`<itemref idref="${id}"/>`);
-                        navPoints.push(`<navPoint id="${id}" playOrder="${chapterIndex}">
-                            <navLabel><text>${escapeXml(folder.name)}</text></navLabel>
-                            <content src="${folderFilename}"/>
-                        </navPoint>`);
-                        chapterIndex++;
-                    }
+                    oebps.file(folderFilename, folderHtml);
+                    manifestItems.push(`<item id="${id}" href="${folderFilename}" media-type="application/xhtml+xml"/>`);
+                    spineItems.push(`<itemref idref="${id}"/>`);
+                    navPoints.push(`<navPoint id="${id}" playOrder="${chapterIndex}">
+                        <navLabel><text>${escapeXml(folder.name)}</text></navLabel>
+                        <content src="${folderFilename}"/>
+                    </navPoint>`);
+                    chapterIndex++;
+                }
 
-                    nestedFiles.forEach((doc, idx) => {
-                        const id = `chap_${chapterIndex}`;
-                        const docFilename = `chap_${chapterIndex}.xhtml`;
+                nestedFiles.forEach((doc, idx) => {
+                    const id = `chap_${chapterIndex}`;
+                    const docFilename = `chap_${chapterIndex}.xhtml`;
 
-                        let docHtml = `<?xml version="1.0" encoding="utf-8"?>
+                    let docHtml = `<?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml">
 <head>
-    <title>${escapeXml(doc.title)}</title>
-    <link rel="stylesheet" href="stylesheet.css" type="text/css"/>
+<title>${escapeXml(doc.title)}</title>
+<link rel="stylesheet" href="stylesheet.css" type="text/css"/>
 </head>
 <body>\n`;
 
-                        if (!isFolderExcluded && !pageBreaksFolders && idx === 0 && includeFolderNames) {
-                            docHtml += `<h2>${escapeXml(folder.name)}</h2>\n`;
-                        }
-                        if (includeDocTitles) {
-                            docHtml += `<h3>${escapeXml(doc.title)}</h3>\n`;
-                        }
-                        const processedContent = (idx === 0) ? applyDropCap(doc.content) : doc.content;
-                        docHtml += `${cleanXhtml(processedContent)}\n`;
-                        docHtml += `</body>\n</html>`;
+                    if (!folderPages && idx === 0 && headings.length) {
+                        docHtml += headings.map(f => `<h2>${escapeXml(f.name)}</h2>\n`).join('');
+                        headings = [];
+                    }
+                    if (includeDocTitles) {
+                        docHtml += `<h3>${escapeXml(doc.title)}</h3>\n`;
+                    }
+                    const processedContent = cleanContent(doc.content, idx === 0);
+                    docHtml += `${cleanXhtml(processedContent)}\n`;
+                    docHtml += `</body>\n</html>`;
 
-                        oebps.file(docFilename, docHtml);
-                        manifestItems.push(`<item id="${id}" href="${docFilename}" media-type="application/xhtml+xml"/>`);
-                        spineItems.push(`<itemref idref="${id}"/>`);
-                        navPoints.push(`<navPoint id="${id}" playOrder="${chapterIndex}">
-                            <navLabel><text>${!isFolderExcluded && !pageBreaksFolders && idx === 0 ? escapeXml(folder.name) + ' - ' : ''}${escapeXml(doc.title)}</text></navLabel>
-                            <content src="${docFilename}"/>
-                        </navPoint>`);
-                        chapterIndex++;
-                    });
-                }
+                    oebps.file(docFilename, docHtml);
+                    manifestItems.push(`<item id="${id}" href="${docFilename}" media-type="application/xhtml+xml"/>`);
+                    spineItems.push(`<itemref idref="${id}"/>`);
+                    navPoints.push(`<navPoint id="${id}" playOrder="${chapterIndex}">
+                        <navLabel><text>${escapeXml(doc.title)}</text></navLabel>
+                        <content src="${docFilename}"/>
+                    </navPoint>`);
+                    chapterIndex++;
+                });
             });
 
-            const rootFiles = docs.filter(d => d.folderId === null);
             if (rootFiles.length > 0) {
                 rootFiles.forEach((doc, idx) => {
                     const id = `chap_${chapterIndex}`;
@@ -1730,7 +1674,7 @@ p:first-of-type { text-indent: 0; }
                     if (includeDocTitles) {
                         docHtml += `<h2>${escapeXml(doc.title)}</h2>\n`;
                     }
-                    const processedContent = (idx === 0) ? applyDropCap(doc.content) : doc.content;
+                    const processedContent = cleanContent(doc.content, idx === 0);
                     docHtml += `${cleanXhtml(processedContent)}\n`;
                     docHtml += `</body>\n</html>`;
 
@@ -1803,72 +1747,73 @@ p:first-of-type { text-indent: 0; }
 }, 100);
     },
 
-backupBook: function() {
-    if (!window.FS.state.activeWorkspaceId) return;
+    backupBook: async function(id) {
+        const wsId = id || window.FS.state.activeWorkspaceId;
+        const ws = this.getWorkspaces().find(w => w.id === wsId);
+        if (!ws) return;
+        const { storage, snapshots, ui } = window.FS;
+        if (wsId === window.FS.state.activeWorkspaceId) window.FS.editor.autoSaveActiveDocument();
 
-    const workspaces = this.getWorkspaces();
-    const ws = workspaces.find(w => w.id === window.FS.state.activeWorkspaceId);
-    if (!ws) return;
-
-    const folders = window.FS.storage.getFoldersFromStorage();
-    const docs = window.FS.storage.getDocumentsFromStorage();
-
-    const backupData = {
-        version: 1,
-        workspace: ws,
-        folders: folders,
-        documents: docs
-    };
-
-    const blob = new Blob([JSON.stringify(backupData)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${ws.name.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_backup.fsb`;
-    document.body.appendChild(a);
-    a.click();
-
-    setTimeout(() => {
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-    }, 0);
-},
-
-importBook: function(file) {
-    const reader = new FileReader();
-    reader.onload = (e) => {
+        const documents = storage.getDocumentsFromStorage(wsId);
+        const trash = storage._read('trash', wsId);
+        let snaps = [];
         try {
-            const data = JSON.parse(e.target.result);
-            if (!data.workspace || !data.folders || !data.documents) {
-                throw new Error("Invalid backup format");
-            }
-
-            // Add or update workspace in the list
-            let workspaces = this.getWorkspaces();
-            const existingIndex = workspaces.findIndex(w => w.id === data.workspace.id);
-            if (existingIndex >= 0) {
-                workspaces[existingIndex] = data.workspace;
-            } else {
-                workspaces.push(data.workspace);
-            }
-            this.saveWorkspaces(workspaces);
-
-            // Save folders and documents
-            localStorage.setItem(`flowstate_folders_${data.workspace.id}`, JSON.stringify(data.folders));
-            localStorage.setItem(`flowstate_documents_${data.workspace.id}`, JSON.stringify(data.documents));
-
-            // Open it
-            this.openWorkspace(data.workspace.id);
-
-            // Refresh list if on home view
-            if (document.getElementById('view-home').classList.contains('active')) {
-                this.renderWorkspacesList();
-            }
-        } catch (err) {
-            alert("Failed to import book: " + err.message);
+            snaps = await snapshots.all(wsId);
+        } catch (e) {
+            console.error(e);
+            ui.toast('Snapshots could not be read, so this backup leaves them out.', { danger: true });
         }
-    };
-    reader.readAsText(file);
-}
-};
 
+        const blob = new Blob([JSON.stringify({
+            version: 3,
+            workspace: ws,
+            folders: storage.getFoldersFromStorage(wsId),
+            documents,
+            trash,
+            compileExclusions: storage._read('compile_exclusions', wsId),
+            snapshots: snaps
+        })], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${ws.name.replace(/[^\p{L}\p{N}]+/gu, '_').toLowerCase()}_backup.fsb`;
+        document.body.appendChild(a);
+        a.click();
+        setTimeout(() => {
+            a.remove();
+            URL.revokeObjectURL(url);
+        }, 1000);
+    },
+
+    importBook: async function(file) {
+        const { storage, snapshots, ui } = window.FS;
+        try {
+            const data = JSON.parse(await file.text());
+            if (!data.workspace || !Array.isArray(data.folders) || !Array.isArray(data.documents)) {
+                throw new Error('this is not a Meridian backup file');
+            }
+            const ws = data.workspace;
+            if (!ws.id || !ws.name) throw new Error('the backup file is incomplete');
+            const existing = this.getWorkspaces().find(w => w.id === ws.id);
+            if (existing) {
+                const ok = await ui.dialog({
+                    title: `Replace “${existing.name}”?`,
+                    body: 'This project is already in Meridian. Importing replaces its current text with the backup. The current version is kept in the Backups folder.',
+                    confirmLabel: 'Replace with backup', danger: true
+                });
+                if (!ok) return;
+                if (!await storage.flush()) throw new Error('the current version could not be saved first');
+                const kept = window.electronAPI.store.backup(ws.id, 'before import');
+                if (!kept.ok) throw new Error('the current version could not be backed up: ' + kept.error);
+            }
+            storage.putProject(ws, {
+                folders: data.folders, documents: data.documents,
+                trash: data.trash || [], compile_exclusions: data.compileExclusions || []
+            });
+            if (data.snapshots && data.snapshots.length) await snapshots.importAll(ws.id, data.snapshots);
+            this.openWorkspace(ws.id);
+        } catch (err) {
+            ui.toast('Import failed: ' + err.message, { danger: true });
+        }
+    }
+};

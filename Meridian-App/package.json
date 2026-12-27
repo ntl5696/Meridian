@@ -1,19 +1,28 @@
 {
   "name": "meridian",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "",
   "main": "electron-main.js",
   "scripts": {
     "start": "electron .",
     "pack": "electron-builder --dir",
     "dist": "electron-builder",
-    "postdist": "powershell -Command \"Copy-Item -Path 'release/Meridian Setup 1.0.0.exe' -Destination '../Meridian-Website/downloads/Meridian-Setup.exe' -Force; Compress-Archive -Path 'release/win-unpacked/*' -DestinationPath '../Meridian-Website/downloads/Meridian-Windows.zip' -Force\"",
+    "postdist": "powershell -Command \"Copy-Item -Path 'release/Meridian Setup %npm_package_version%.exe' -Destination '../Meridian-Website/downloads/Meridian-Setup.exe' -Force; Compress-Archive -Path 'release/win-unpacked/*' -DestinationPath '../Meridian-Website/downloads/Meridian-Windows.zip' -Force\"",
     "test": "echo \"Error: no test specified\" && exit 1"
   },
   "build": {
     "appId": "com.example.writingapp",
     "productName": "Meridian",
     "icon": "build/icon.png",
+    "files": [
+      "electron-main.js",
+      "preload.js",
+      "project-store.js",
+      "index.html",
+      "*.css",
+      "js/**/*",
+      "vendor/**/*"
+    ],
     "directories": {
       "output": "release"
     },
