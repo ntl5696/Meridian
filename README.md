@@ -24,11 +24,11 @@ Modern writing tools have become bloated with complex menus and expensive subscr
 ## 📥 Installation
 
 ### Windows
-1. Download **`Meridian-Setup.exe`** from the [Latest Release](https://github.com/namle5696/meridian/releases/tag/v1.0.0).
+1. Download **`Meridian-Setup.exe`** from the [Latest Release](https://github.com/ntl5696/Meridian/releases/latest).
 2. Run the installer and launch Meridian.
 
 ### macOS
-1. Download **`Meridian-Mac.dmg`** from the [Latest Release](https://github.com/namle5696/meridian/releases/tag/v1.0.0).
+1. Download **`Meridian-Mac.dmg`** from the [Latest Release](https://github.com/ntl5696/Meridian/releases/latest).
 2. Open the `.dmg` file and drag **Meridian** to your Applications folder.
 
 ---
