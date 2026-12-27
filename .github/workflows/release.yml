@@ -1,0 +1,91 @@
+name: Build & Release
+
+# Pushing a tag such as v1.1.0 builds both platforms, starts each packaged app as
+# a check, and publishes a release with the notes in .github/releases/<tag>.md.
+# Pushing a meridian-* branch, or running it by hand, builds and checks only.
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - 'meridian-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+    working-directory: Meridian-App
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx electron-builder --win nsis --x64 --publish never
+      - name: Start the packaged app
+        timeout-minutes: 4
+        run: node scripts/smoke-test.js release/win-unpacked/Meridian.exe
+      - name: Collect files
+        run: |
+          mkdir out
+          cp "release/Meridian Setup $(node -p "require('./package.json').version").exe" out/Meridian-Setup.exe
+          cd release/win-unpacked && 7z a -tzip ../../out/Meridian-Windows.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: Meridian-App/out/*
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx electron-builder --mac dmg zip --universal --publish never
+      - name: Check the app
+        timeout-minutes: 4
+        run: |
+          APP=release/mac-universal/Meridian.app
+          lipo -archs "$APP/Contents/MacOS/Meridian"
+          echo "::notice title=Minimum macOS::$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
+          OUT=$(codesign --verify --deep --strict "$APP" 2>&1) || { echo "::error title=Signature::${OUT//$'\n'/ }"; exit 1; }
+          node scripts/smoke-test.js "$APP/Contents/MacOS/Meridian"
+      - name: Collect files
+        run: |
+          mkdir out
+          cp release/*.dmg out/Meridian-Mac.dmg
+          cp release/*.zip out/Meridian-Mac.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: Meridian-App/out/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Meridian ${{ github.ref_name }}
+          body_path: .github/releases/${{ github.ref_name }}.md
+          files: files/*
+          fail_on_unmatched_files: true
