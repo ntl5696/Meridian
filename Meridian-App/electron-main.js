@@ -127,7 +127,10 @@ function createWindow () {
     {
       role: 'help',
       submenu: [
-        { label: 'Check for Updates', click: () => win.webContents.send('menu-action', 'check-updates') }
+        { label: 'Check for Updates', click: () => win.webContents.send('menu-action', 'check-updates') },
+        { type: 'separator' },
+        { label: 'Support Meridian', click: () => shell.openExternal('https://trymeridianwriter.com/#support') },
+        { label: 'Report a Problem', click: () => shell.openExternal('https://github.com/ntl5696/Meridian/issues/new') }
       ]
     }
   ];
