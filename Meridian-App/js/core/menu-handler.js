@@ -9,6 +9,7 @@ window.FS.actions = {
     'save-backup': () => window.FS.workspaces.backupBook(),
     'save-as': () => window.FS.workspaces.backupBook(),
     'show-files': () => window.FS.storage.reveal(window.FS.state.activeWorkspaceId),
+    'check-updates': () => window.FS.updates.check(true),
     'compile-manuscript': () => window.FS.compileUI.openCompileModal(),
     'export-manuscript-pdf': () => window.FS.compileUI.openCompileModal('pdf'),
 
@@ -79,7 +80,7 @@ window.FS.withDocument = function(fn) {
 
 window.FS.runAction = function(name) {
     // On the project list only these make sense; everything else needs a project.
-    const anywhere = /^(new-project|open-project|theme-|show-files|toggle-calendar-stats)/;
+    const anywhere = /^(new-project|open-project|theme-|show-files|check-updates|toggle-calendar-stats)/;
     if (window.FS.state.currentView === 'home' && !anywhere.test(name)) return;
     // Don't act behind an open dialog.
     if (document.querySelector('dialog[open]')) return;

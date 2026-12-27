@@ -1,7 +1,8 @@
-const { app, BrowserWindow, Menu, shell, ipcMain, dialog, nativeTheme } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, dialog, nativeTheme, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const projectStore = require('./project-store');
+const updateCheck = require('./update-check');
 
 // Two copies running at once would overwrite each other's files.
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -122,6 +123,12 @@ function createWindow () {
         { type: 'separator' },
         { role: 'close' }
       ]
+    },
+    {
+      role: 'help',
+      submenu: [
+        { label: 'Check for Updates', click: () => win.webContents.send('menu-action', 'check-updates') }
+      ]
     }
   ];
 
@@ -167,6 +174,7 @@ app.on('second-instance', () => {
 app.whenReady().then(() => {
   if (!app.hasSingleInstanceLock()) return;
   projectStore.register({ ipcMain, app, shell, dialog, BrowserWindow });
+  updateCheck.register({ ipcMain, app, net, shell });
   createWindow();
 
   app.on('activate', () => {
