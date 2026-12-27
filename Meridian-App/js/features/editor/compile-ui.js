@@ -41,7 +41,10 @@ window.FS.compileUI = {
         ];
         previewTriggerElements.forEach(elem => {
             if (elem) {
-                elem.addEventListener('change', () => this.updatePreview());
+                elem.addEventListener('change', () => {
+                    this.updateLayoutSettingsVisibility(dom.compileFormatSelect.value);
+                    this.updatePreview();
+                });
                 elem.addEventListener('input', () => this.updatePreview());
             }
         });
@@ -50,32 +53,29 @@ window.FS.compileUI = {
         const originalSaveDocs = window.FS.storage.saveDocuments;
         if (originalSaveDocs) {
             window.FS.storage.saveDocuments = (docs) => {
-                originalSaveDocs(docs);
+                const saved = originalSaveDocs(docs);
                 if (window.FS.dom.modals.compile && window.FS.dom.modals.compile.classList.contains('active')) {
                     this.renderTree();
                 }
+                return saved;
             };
         }
     },
 
     updateLayoutSettingsVisibility: function(format) {
         const dom = window.FS.dom;
-        if (!dom || !dom.compilePdfSettingsSection) return;
-        const styledFormats = ['pdf', 'epub', 'docx', 'html', 'rtf', 'md', 'txt'];
-        if (styledFormats.includes(format)) {
-            dom.compilePdfSettingsSection.style.display = 'block';
-            const trimSelectControl = dom.compileTrimSizeSelect ? dom.compileTrimSizeSelect.closest('.settings-control') : null;
-            const headersSelectControl = dom.compileRunningHeaders ? dom.compileRunningHeaders.closest('.settings-control') : null;
-            if (format === 'pdf') {
-                if (trimSelectControl) trimSelectControl.style.display = 'block';
-                if (headersSelectControl) headersSelectControl.style.display = 'block';
-            } else {
-                if (trimSelectControl) trimSelectControl.style.display = 'none';
-                if (headersSelectControl) headersSelectControl.style.display = 'none';
-            }
-        } else {
-            dom.compilePdfSettingsSection.style.display = 'none';
-        }
+        const fixed = dom.compileTemplateSelect.value === 'format';
+        dom.compilePdfSettingsSection.style.display = format === 'tex' ? 'none' : 'block';
+        const show = (el, on) => { el.closest('.settings-control').style.display = on ? '' : 'none'; };
+        show(dom.compileTrimSizeSelect, format === 'pdf' && !fixed);
+        show(dom.compileRunningHeaders, format === 'pdf' && !fixed);
+        // A script or paper has its own fonts, spacing and title page.
+        show(dom.compileTitleOrnament, !fixed);
+        show(dom.compileDropCaps, !fixed);
+        const preview = dom.compileLivePreviewBox.parentElement;
+        preview.style.display = preview.previousElementSibling.style.display = fixed ? 'none' : '';
+        if (!fixed) preview.previousElementSibling.style.display = 'flex';
+        dom.compilePageBreaksFolders.disabled = fixed || format === 'tex';
     },
 
     updatePreview: function() {
@@ -145,11 +145,12 @@ window.FS.compileUI = {
 
     openCompileModal: function(preselectedFormat = null) {
         if (!window.FS.state.activeWorkspaceId) {
-            alert("Please open a workspace first.");
+            window.FS.ui.toast('Open a project first.');
             return;
         }
 
         this.loadExclusions();
+        this.loadOptions();
 
         // Pre-select format if requested
         if (preselectedFormat && window.FS.dom.compileFormatSelect) {
@@ -168,143 +169,108 @@ window.FS.compileUI = {
         window.FS.ui.openModal('compile');
     },
 
+    // Each project remembers its own choices; templates suggest the first ones.
+    DEFAULTS: {
+        format: 'md', template: 'classic', trimSize: 'letter', author: 'Meridian Writer',
+        includeFolderNames: true, includeDocTitles: true, pageBreaksFolders: true,
+        dropCaps: false, runningHeaders: 'none', titleOrnament: 'none'
+    },
+
+    _controls: function() {
+        const dom = window.FS.dom;
+        return {
+            format: dom.compileFormatSelect, template: dom.compileTemplateSelect, trimSize: dom.compileTrimSizeSelect,
+            author: dom.compileAuthorInput, includeFolderNames: dom.compileIncludeFolderNames,
+            includeDocTitles: dom.compileIncludeDocTitles, pageBreaksFolders: dom.compilePageBreaksFolders,
+            dropCaps: dom.compileDropCaps, runningHeaders: dom.compileRunningHeaders, titleOrnament: dom.compileTitleOrnament
+        };
+    },
+
+    loadOptions: function() {
+        const ws = window.FS.workspaces.getWorkspaces().find(w => w.id === window.FS.state.activeWorkspaceId);
+        const theme = window.FS.dom.compileTemplateSelect;
+        const old = theme.querySelector('[value="format"]');
+        if (old) old.remove();
+        if (window.FS.formats.active) theme.prepend(new Option(`${window.FS.formats.active.label} (this project’s format)`, 'format'));
+        const options = Object.assign({}, this.DEFAULTS, ws.compile);
+        Object.entries(this._controls()).forEach(([key, el]) => {
+            if (el.type === 'checkbox') el.checked = options[key];
+            else el.value = options[key];
+        });
+    },
+
     loadExclusions: function() {
-        const wsId = window.FS.state.activeWorkspaceId;
-        const stored = localStorage.getItem(`flowstate_compile_exclusions_${wsId}`);
-        this.exclusions = stored ? JSON.parse(stored) : [];
+        this.exclusions = [...window.FS.storage.getExcludedIds()];
     },
 
     saveExclusions: function() {
-        const wsId = window.FS.state.activeWorkspaceId;
-        localStorage.setItem(`flowstate_compile_exclusions_${wsId}`, JSON.stringify(this.exclusions));
+        window.FS.storage._write('compile_exclusions', this.exclusions);
     },
 
     renderTree: function() {
-        const dom = window.FS.dom;
-        if (!dom || !dom.compileTreeList) return;
-
-        dom.compileTreeList.innerHTML = '';
-
-        const folders = window.FS.storage.getFoldersFromStorage();
-        const docs = window.FS.storage.getDocumentsFromStorage();
-
-        // Helpers to escape html
-        const escapeHtml = window.FS.utils.escapeHtml || (str => str || '');
-
-        // Render directory nodes
-        folders.forEach(folder => {
-            const nestedFiles = docs.filter(d => d.folderId === folder.id);
-            const folderWords = nestedFiles.reduce((acc, curr) => acc + (curr.words || 0), 0);
-            const isFolderExcluded = this.exclusions.includes(folder.id);
-
-            const folderItem = document.createElement('div');
-            folderItem.className = 'compile-tree-item tree-folder';
-            folderItem.setAttribute('data-id', folder.id);
-            folderItem.innerHTML = `
-                <input type="checkbox" id="chk-comp-${folder.id}" ${!isFolderExcluded ? 'checked' : ''}>
-                <span class="item-title">${escapeHtml(folder.name)}</span>
-                <span class="item-word-count">${folderWords} w</span>
-            `;
-
-            const checkbox = folderItem.querySelector('input');
-            checkbox.addEventListener('change', (e) => {
-                this.handleCheckboxChange(folder.id, true, e.target.checked);
-            });
-
-            dom.compileTreeList.appendChild(folderItem);
-
-            // Nested documents
-            nestedFiles.forEach(file => {
-                const isFileExcluded = this.exclusions.includes(file.id);
-
-                const fileItem = document.createElement('div');
-                fileItem.className = 'compile-tree-item tree-file';
-                fileItem.setAttribute('data-id', file.id);
-                fileItem.innerHTML = `
-                    <input type="checkbox" id="chk-comp-${file.id}" ${!isFileExcluded ? 'checked' : ''}>
-                    <span class="item-title">${escapeHtml(file.title)}</span>
-                    <span class="item-word-count">${file.words || 0} w</span>
-                `;
-
-                const fileCheckbox = fileItem.querySelector('input');
-                fileCheckbox.addEventListener('change', (e) => {
-                    this.handleCheckboxChange(file.id, false, e.target.checked);
-                });
-
-                dom.compileTreeList.appendChild(fileItem);
-            });
+        const list = window.FS.dom.compileTreeList;
+        if (!list) return;
+        list.innerHTML = '';
+        const add = (id, title, words, depth, isFolder) => {
+            const row = document.createElement('label');
+            row.className = 'compile-tree-item ' + (isFolder ? 'tree-folder' : 'tree-file');
+            row.style.marginLeft = `${depth * 18}px`;
+            const box = document.createElement('input');
+            box.type = 'checkbox';
+            box.checked = !this.exclusions.includes(id);
+            box.addEventListener('change', () => this.handleCheckboxChange(id, isFolder, box.checked));
+            const name = document.createElement('span');
+            name.className = 'item-title';
+            name.textContent = title;
+            const count = document.createElement('span');
+            count.className = 'item-word-count';
+            count.textContent = `${words.toLocaleString()} w`;
+            row.append(box, name, count);
+            list.appendChild(row);
+        };
+        const sum = docs => docs.reduce((n, d) => n + (d.words || 0), 0);
+        window.FS.storage.getGroups().forEach(({ folder, depth, docs }, i, groups) => {
+            if (folder) {
+                let end = i + 1;
+                while (end < groups.length && groups[end].depth > depth) end++;
+                add(folder.id, folder.name, sum(groups.slice(i, end).flatMap(g => g.docs)), depth, true);
+            }
+            docs.forEach(d => add(d.id, d.title, d.words || 0, folder ? depth + 1 : 0, false));
         });
-
-        // Root level documents (uncategorized)
-        const rootFiles = docs.filter(d => d.folderId === null);
-        if (rootFiles.length > 0) {
-            const uncatHeader = document.createElement('div');
-            uncatHeader.className = 'compile-tree-item tree-folder';
-            uncatHeader.style.fontStyle = 'italic';
-            uncatHeader.style.opacity = '0.7';
-            uncatHeader.innerHTML = `<span class="item-title">Uncategorized Drafts</span>`;
-            dom.compileTreeList.appendChild(uncatHeader);
-
-            rootFiles.forEach(file => {
-                const isFileExcluded = this.exclusions.includes(file.id);
-
-                const fileItem = document.createElement('div');
-                fileItem.className = 'compile-tree-item tree-file';
-                fileItem.setAttribute('data-id', file.id);
-                fileItem.innerHTML = `
-                    <input type="checkbox" id="chk-comp-${file.id}" ${!isFileExcluded ? 'checked' : ''}>
-                    <span class="item-title">${escapeHtml(file.title)}</span>
-                    <span class="item-word-count">${file.words || 0} w</span>
-                `;
-
-                const fileCheckbox = fileItem.querySelector('input');
-                fileCheckbox.addEventListener('change', (e) => {
-                    this.handleCheckboxChange(file.id, false, e.target.checked);
-                });
-
-                dom.compileTreeList.appendChild(fileItem);
-            });
-        }
     },
 
     handleCheckboxChange: function(itemId, isFolder, checked) {
-        if (checked) {
-            // Remove from exclusions
-            this.exclusions = this.exclusions.filter(id => id !== itemId);
-        } else {
-            // Add to exclusions if not already there
-            if (!this.exclusions.includes(itemId)) {
-                this.exclusions.push(itemId);
-            }
-        }
-
-        // Recursive child checks for folders
+        const { storage, sidebar } = window.FS;
         if (isFolder) {
-            const docs = window.FS.storage.getDocumentsFromStorage();
-            const childDocs = docs.filter(d => d.folderId === itemId);
-
-            childDocs.forEach(doc => {
-                const docCheckbox = document.getElementById(`chk-comp-${doc.id}`);
-                if (docCheckbox) {
-                    docCheckbox.checked = checked;
+            const folders = storage.folderAndBelow(itemId);
+            const ids = [...folders, ...storage.getDocumentsFromStorage().filter(d => folders.includes(d.folderId)).map(d => d.id)];
+            this.exclusions = this.exclusions.filter(id => !ids.includes(id));
+            if (!checked) this.exclusions.push(...ids);
+            else {
+                // Ticking a folder has to bring back the folders above it.
+                const all = storage.getFoldersFromStorage();
+                for (let f = all.find(x => x.id === itemId), i = 0; f && i <= all.length; i++) {
+                    const id = f.parentId;
+                    this.exclusions = this.exclusions.filter(x => x !== id);
+                    f = all.find(x => x.id === id);
                 }
-                if (checked) {
-                    this.exclusions = this.exclusions.filter(id => id !== doc.id);
-                } else {
-                    if (!this.exclusions.includes(doc.id)) {
-                        this.exclusions.push(doc.id);
-                    }
-                }
-            });
+            }
+            this.saveExclusions();
+        } else {
+            storage.setIncluded(itemId, checked);
+            this.exclusions = storage.getExclusions();
         }
-
-        this.saveExclusions();
+        const top = window.FS.dom.compileTreeList.scrollTop;
+        this.renderTree();
+        window.FS.dom.compileTreeList.scrollTop = top;
+        sidebar.refreshAll();
     },
 
     selectAll: function() {
         this.exclusions = [];
         this.saveExclusions();
         this.renderTree();
+        window.FS.sidebar.refreshAll();
     },
 
     deselectAll: function() {
@@ -317,26 +283,17 @@ window.FS.compileUI = {
         ];
         this.saveExclusions();
         this.renderTree();
+        window.FS.sidebar.refreshAll();
     },
 
     triggerCompile: function() {
         const dom = window.FS.dom;
         if (!dom) return;
 
-        const options = {
-            format: dom.compileFormatSelect ? dom.compileFormatSelect.value : 'md',
-            author: dom.compileAuthorInput ? dom.compileAuthorInput.value : 'Meridian Writer',
-            includeFolderNames: dom.compileIncludeFolderNames ? dom.compileIncludeFolderNames.checked : true,
-            includeDocTitles: dom.compileIncludeDocTitles ? dom.compileIncludeDocTitles.checked : true,
-            pageBreaksFolders: dom.compilePageBreaksFolders ? dom.compilePageBreaksFolders.checked : true,
-            separator: dom.compileSeparatorSelect ? dom.compileSeparatorSelect.value : 'none',
-            template: dom.compileTemplateSelect ? dom.compileTemplateSelect.value : 'classic',
-            trimSize: dom.compileTrimSizeSelect ? dom.compileTrimSizeSelect.value : 'letter',
-            dropCaps: dom.compileDropCaps ? dom.compileDropCaps.checked : false,
-            runningHeaders: dom.compileRunningHeaders ? dom.compileRunningHeaders.value : 'none',
-            titleOrnament: dom.compileTitleOrnament ? dom.compileTitleOrnament.value : 'none',
-            exclusions: [...this.exclusions]
-        };
+        const options = {};
+        Object.entries(this._controls()).forEach(([key, el]) => { options[key] = el.type === 'checkbox' ? el.checked : el.value; });
+        window.FS.workspaces.updateWorkspace(window.FS.state.activeWorkspaceId, { compile: Object.assign({}, options) });
+        options.exclusions = [...this.exclusions];
 
         // Close Compile Modal
         window.FS.ui.closeModal('compile');

@@ -6,7 +6,7 @@ window.FS.editor.calculateCurrentWpm = function () {
 };
 
 window.FS.editor.updateLiveStats = function () {
-    window.FS.dom.indicatorWords.innerHTML = `<i data-lucide="pencil"></i> ${window.FS.state.wordsCount} words`;
+    window.FS.dom.indicatorWords.innerHTML = `<i data-lucide="pencil"></i> ${window.FS.utils.plural(window.FS.state.wordsCount, 'word')}`;
 
     const rollingWpm = window.FS.editor.calculateCurrentWpm();
     window.FS.dom.indicatorWpm.innerText = `${rollingWpm} WPM`;
@@ -22,7 +22,7 @@ window.FS.editor.updateLiveStats = function () {
         window.FS.dom.flowPulse.style.backgroundColor = 'var(--text-muted)';
     }
 
-    if (window.lucide) window.lucide.createIcons();
+    window.FS.ui.icons();
 };
 
 window.FS.editor.renderVelocityGraph = function () {
@@ -147,13 +147,12 @@ window.FS.editor.currentCalendarDate = new Date();
 window.FS.editor.handleWordCountChange = function() {
     if (!window.FS.state.activeDocId) return;
     
-    const text = window.FS.dom.editorTextarea.innerText || "";
-    const stats = window.FS.utils.computeTextStats(text);
-    const currentWordCount = stats.words;
-
-    const footerWords = document.getElementById('editor-footer-words');
-    if (footerWords) {
-        footerWords.innerText = `${currentWordCount} words`;
+    const currentWordCount = window.FS.utils.liveWordCount(window.FS.dom.editorTextarea);
+    window.FS.editor.updateStatusBar();
+    window.FS.inspector.refreshStats();
+    if (window.FS.state.sessionActive) {
+        window.FS.state.wordsCount = Math.max(0, currentWordCount - window.FS.state.sessionStartWords);
+        window.FS.editor.updateLiveStats();
     }
     
     if (window.FS.state.lastRecordedWordCount === undefined) {
@@ -198,25 +197,8 @@ window.FS.editor.recordDailyWords = function(wordsTyped) {
 window.FS.editor.updateDailyGoalWidget = function() {
     if (!window.FS.dom.dailyGoalWidget) return;
     
-    const showWidget = window.FS.dom.chkShowDailyGoal.checked;
-    if (!showWidget) {
-        window.FS.dom.dailyGoalWidget.style.display = 'none';
-        if (window.FS.dom.btnShowDailyGoalTab) window.FS.dom.btnShowDailyGoalTab.style.display = 'none';
-        return;
-    }
-    
-    window.FS.dom.dailyGoalWidget.style.display = 'flex';
-    if (window.FS.dom.btnShowDailyGoalTab) window.FS.dom.btnShowDailyGoalTab.style.display = 'block';
-    
-    const isCollapsed = window.FS.state && window.FS.state.dailyGoalCollapsed;
-    if (isCollapsed) {
-        window.FS.dom.dailyGoalWidget.classList.add('collapsed');
-        if (window.FS.dom.btnShowDailyGoalTab) window.FS.dom.btnShowDailyGoalTab.classList.add('visible');
-    } else {
-        window.FS.dom.dailyGoalWidget.classList.remove('collapsed');
-        if (window.FS.dom.btnShowDailyGoalTab) window.FS.dom.btnShowDailyGoalTab.classList.remove('visible');
-    }
-    
+    window.FS.dom.dailyGoalWidget.hidden = !window.FS.dom.chkShowDailyGoal.checked;
+
     const d = new Date();
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, '0');
@@ -227,14 +209,12 @@ window.FS.editor.updateDailyGoalWidget = function() {
     const todayWords = stats[dateStr] || 0;
     const goal = parseInt(window.FS.dom.inputDailyGoal.value) || 500;
     
-    window.FS.dom.dailyGoalText.innerText = `${todayWords.toLocaleString()} / ${goal.toLocaleString()}`;
-    
-    if (todayWords >= goal && goal > 0) {
-        window.FS.dom.dailyGoalText.style.color = 'var(--success)';
-    } else {
-        window.FS.dom.dailyGoalText.style.color = 'var(--text-color)';
-    }
+    window.FS.dom.dailyGoalText.innerText = `${todayWords.toLocaleString()} / ${goal.toLocaleString()} today`;
+    const meter = window.FS.dom.dailyGoalWidget.querySelector('.meter');
+    meter.firstElementChild.style.width = Math.min(100, todayWords / goal * 100) + '%';
+    meter.classList.toggle('done', todayWords >= goal);
 };
+
 
 window.FS.editor.getDailyStats = function() {
     const raw = localStorage.getItem('flowstate_daily_stats');

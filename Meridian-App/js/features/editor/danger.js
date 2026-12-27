@@ -71,6 +71,7 @@ window.FS.editor.triggerHardcoreFadeCountdown = function () {
 
 window.FS.editor.hardcoreWipeout = function () {
     window.FS.state.sessionActive = false;
+    document.body.classList.remove('session-active');
     window.FS.editor.clearDangerAlerts();
     window.FS.editor.stopSessionTimers();
     
@@ -83,7 +84,7 @@ window.FS.editor.hardcoreWipeout = function () {
     const doc = docs.find(d => d.id === window.FS.state.activeDocId);
 
     window.FS.state.sessionText = doc ? doc.content : "";
-    window.FS.dom.editorTextarea.innerHTML = window.FS.state.sessionText;
+    if (doc) window.FS.editor.loadContent(doc);
 
     window.FS.editor.showSessionResults(false);
 };

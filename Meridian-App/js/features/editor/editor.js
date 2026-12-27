@@ -1,30 +1,99 @@
 window.FS.editor = window.FS.editor || {};
 
+// Hardcore sessions must be able to burn the text, so they don't autosave.
 window.FS.editor.autoSaveActiveDocument = function () {
-    if (!window.FS.state.activeDocId || window.FS.state.sessionActive) return;
+    const { state, storage, dom, utils } = window.FS;
+    window.FS.editor.syncFromManuscript();
+    if (!state.activeDocId || (state.sessionActive && state.sessionMode === 'hardcore')) return;
 
-    let docs = window.FS.storage.getDocumentsFromStorage();
-    let docIndex = docs.findIndex(d => d.id === window.FS.state.activeDocId);
-    if (docIndex !== -1) {
-        docs[docIndex].content = window.FS.dom.editorTextarea.innerHTML;
-        docs[docIndex].words = window.FS.utils.computeTextStats(window.FS.dom.editorTextarea.innerText || "").words;
-        docs[docIndex].modifiedAt = Date.now();
-        window.FS.storage.saveDocuments(docs);
+    const content = dom.editorTextarea.innerHTML;
+    const doc = storage.getDocument(state.activeDocId);
+    if (!doc || doc.content === content) return;
+    // Opening a document tidies its markup, which is not an edit. Text this editor
+    // saved itself needs no such check.
+    if (doc.content !== window.FS.editor._lastSaved && utils.normalizeContent(doc.content) === content) return;
+    const words = utils.liveWordCount(dom.editorTextarea);
+    storage.updateDocument(doc.id, { content, words });
+    window.FS.editor._lastSaved = content;
+    window.FS.sidebar.updateWordCount(doc.id, words);
+};
 
-        const wordsBadge = document.querySelector(`.tree-item[data-id="${window.FS.state.activeDocId}"] span:nth-of-type(3)`);
-        if (wordsBadge) {
-            wordsBadge.innerText = `${docs[docIndex].words} w`;
-        }
+// After typing in Manuscript view, this editor's copy of the document is out of
+// date. It is hidden there, so it is refreshed only when something needs it.
+window.FS.editor.syncFromManuscript = function () {
+    const { editor, state, storage } = window.FS;
+    const id = editor._staleDocId;
+    if (!id) return;
+    editor._staleDocId = null;
+    const doc = id === state.activeDocId && storage.getDocument(id);
+    if (doc) editor.loadContent(doc);
+};
+
+window.FS.editor.loadContent = function (doc) {
+    const { state, dom, utils } = window.FS;
+    window.FS.editor._staleDocId = null;
+    window.FS.editor._lastSaved = null;
+    const isNew = dom.editorTextarea.dataset.docId !== doc.id;
+    dom.editorTextarea.innerHTML = utils.normalizeContent(doc.content);
+    dom.editorTextarea.dataset.docId = doc.id;
+    dom.editorTextarea.setAttribute('contenteditable', 'true');
+    dom.inputSessionTitle.value = doc.title;
+    state.lastRecordedWordCount = utils.liveWordCount(dom.editorTextarea);
+    if (isNew) dom.editorScroll.scrollTop = 0;
+    window.FS.editor.updateStatusBar();
+};
+
+window.FS.editor.showSessionSetup = function (show) {
+    document.getElementById('session-settings-section').style.display = show ? '' : 'none';
+    document.getElementById('btn-start-session').style.display = show ? '' : 'none';
+};
+
+window.FS.editor.updateStatusBar = function () {
+    const { state, dom, storage, utils } = window.FS;
+    const doc = state.activeDocId && storage.getDocument(state.activeDocId);
+    const wordsEl = document.getElementById('editor-footer-words');
+    const readEl = document.getElementById('status-reading');
+    if (!doc) {
+        wordsEl.textContent = '';
+        readEl.textContent = '';
+        return;
     }
+    const words = window.FS.editor._staleDocId ? doc.words : utils.liveWordCount(dom.editorTextarea);
+    const sel = window.getSelection();
+    const picked = !sel.isCollapsed && dom.editorTextarea.contains(sel.anchorNode) ? sel.toString().trim() : '';
+    const of = doc.target ? ` / ${doc.target.toLocaleString()}` : '';
+    wordsEl.textContent = picked
+        ? `${picked.split(/\s+/).length.toLocaleString()} of ${words.toLocaleString()} words selected`
+        : of ? `${words.toLocaleString()}${of} words` : utils.plural(words, 'word');
+    readEl.textContent = words >= 100 ? `${Math.ceil(words / 230)} min read` : '';
+};
+
+// Keep the line being written at a steady height, like paper in a typewriter.
+window.FS.editor.centerCaret = function () {
+    if (!document.body.classList.contains('typewriter-scroll')) return;
+    const sel = window.getSelection();
+    const box = window.FS.dom.editorScroll;
+    if (!sel.rangeCount || !box.contains(sel.anchorNode)) return;
+    let rect = sel.getRangeAt(0).getBoundingClientRect();
+    if (!rect.height) {
+        const el = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+        rect = el.getBoundingClientRect();
+    }
+    const view = box.getBoundingClientRect();
+    box.scrollTop += rect.top - view.top - view.height * 0.42;
 };
 
 window.FS.editor.startSession = function () {
     if (!window.FS.state.activeDocId) {
-        alert("Please select or create a draft in the left sidebar explorer first!");
+        window.FS.ui.toast('Open a document first, then start a session.');
         return;
     }
 
+    window.FS.editor.autoSaveActiveDocument();
     window.FS.settings.initAudioEngine();
+    window.FS.find.close();
+    window.FS.ui.toggleComposition(false);
+    window.FS.ui.setMode('write');
 
     window.FS.state.sessionActive = true;
     window.FS.state.timeElapsed = 0;
@@ -38,16 +107,13 @@ window.FS.editor.startSession = function () {
 
     window.FS.dom.editorTextarea.innerHTML = doc ? doc.content : '';
     window.FS.state.sessionText = window.FS.dom.editorTextarea.innerHTML;
-    window.FS.state.wordsCount = window.FS.utils.computeTextStats(window.FS.dom.editorTextarea.innerText || "").words;
+    window.FS.state.sessionOriginalContent = window.FS.state.sessionText;
+    window.FS.state.sessionStartWords = window.FS.utils.countWords(window.FS.state.sessionText);
+    window.FS.state.wordsCount = 0;
 
     window.FS.dom.editorTextarea.className = 'rich-text-editor';
-    // Font size setting removed
-    const lineSpacingSelect = document.getElementById('line-spacing-select');
-    if (lineSpacingSelect) {
-        window.FS.dom.editorTextarea.style.lineHeight = lineSpacingSelect.value;
-    }
 
-    window.FS.dom.inputSessionTitle.value = doc ? doc.title : 'Untitled Stream';
+    window.FS.dom.inputSessionTitle.value = doc ? doc.title : 'Untitled';
 
     if (window.FS.state.sessionGoalType === 'time') {
         const activeTimeBtn = window.FS.dom.timePresets.querySelector('.preset-btn.active');
@@ -68,11 +134,11 @@ window.FS.editor.startSession = function () {
         } else {
             window.FS.state.wordsTarget = parseInt(val) || 250;
         }
-        window.FS.dom.indicatorTime.innerHTML = `<i data-lucide="target"></i> Target: ${window.FS.state.wordsTarget} w`;
-        if (window.lucide) window.lucide.createIcons();
+        window.FS.dom.indicatorTime.innerHTML = `<i data-lucide="target"></i> ${window.FS.state.wordsTarget} word goal`;
+        window.FS.ui.icons();
     } else {
         window.FS.dom.indicatorTime.innerHTML = `<i data-lucide="infinity"></i> Endless`;
-        if (window.lucide) window.lucide.createIcons();
+        window.FS.ui.icons();
     }
 
     window.FS.settings.updateEditorSoundButtons();
@@ -80,12 +146,14 @@ window.FS.editor.startSession = function () {
 
     window.FS.ui.switchView('main');
     document.body.classList.add('session-active');
-    document.getElementById('session-settings-section').style.display = 'none';
-    document.getElementById('btn-start-session').style.display = 'none';
+    window.FS.editor.showSessionSetup(false);
 
     setTimeout(() => {
         window.FS.dom.editorTextarea.focus();
-        window.FS.dom.editorTextarea.scrollTop = window.FS.dom.editorTextarea.scrollHeight;
+        window.FS.dom.editorScroll.scrollTop = window.FS.dom.editorScroll.scrollHeight;
+        const sel = window.getSelection();
+        sel.selectAllChildren(window.FS.dom.editorTextarea);
+        sel.collapseToEnd();
     }, 400);
 
     if (window.flowAudio && window.flowAudio.isAmbientEnabled) {
@@ -139,7 +207,7 @@ window.FS.editor.updateTimerIndicator = function (secondsLeft) {
     const mins = Math.floor(secondsLeft / 60);
     const secs = secondsLeft % 60;
     window.FS.dom.indicatorTime.innerHTML = `<i data-lucide="timer"></i> ${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    if (window.lucide) window.lucide.createIcons();
+    window.FS.ui.icons();
 };
 
 window.FS.editor.completeSession = function (isCompletedSuccess = true) {
@@ -153,6 +221,7 @@ window.FS.editor.completeSession = function (isCompletedSuccess = true) {
     window.FS.dom.btnEditorAmbientToggle.classList.add('hidden');
 
     if (isCompletedSuccess) {
+        window.FS.editor.syncFromManuscript();
         window.FS.state.sessionText = window.FS.dom.editorTextarea.innerHTML;
 
         if (window.FS.state.activeDocId) {
@@ -160,7 +229,7 @@ window.FS.editor.completeSession = function (isCompletedSuccess = true) {
             let idx = docs.findIndex(d => d.id === window.FS.state.activeDocId);
             if (idx !== -1) {
                 docs[idx].content = window.FS.state.sessionText;
-                docs[idx].words = window.FS.utils.computeTextStats(window.FS.dom.editorTextarea.innerText || "").words;
+                docs[idx].words = window.FS.utils.countWords(window.FS.state.sessionText);
                 docs[idx].modifiedAt = Date.now();
                 window.FS.storage.saveDocuments(docs);
             }
@@ -168,18 +237,20 @@ window.FS.editor.completeSession = function (isCompletedSuccess = true) {
 
         window.FS.editor.showSessionResults(true);
     } else {
-        const docs = window.FS.storage.getDocumentsFromStorage();
-        const doc = docs.find(d => d.id === window.FS.state.activeDocId);
-        window.FS.dom.editorTextarea.innerHTML = doc ? doc.content : '';
-        window.FS.state.lastRecordedWordCount = doc ? window.FS.utils.computeTextStats(doc.content).words : 0;
+        // Standard and nudge sessions autosave as you go; giving up rolls that back.
+        const content = window.FS.state.sessionOriginalContent;
+        const doc = window.FS.storage.updateDocument(window.FS.state.activeDocId, {
+            content, words: window.FS.utils.countWords(content)
+        });
+        if (doc) window.FS.editor.loadContent(doc);
 
         if (window.flowAudio) window.flowAudio.stopAmbient();
         window.FS.ui.switchView('main');
-        document.getElementById('session-settings-section').style.display = 'block';
-        document.getElementById('btn-start-session').style.display = 'flex';
+        window.FS.editor.showSessionSetup(true);
     }
 
     window.FS.sidebar.renderSidebarTree();
+    window.FS.inspector.refresh();
 };
 
 window.FS.editor.stopSessionTimers = function () {
@@ -199,16 +270,16 @@ window.FS.editor.showSessionResults = function (isSuccess) {
         window.flowAudio.stopAmbient();
     }
 
-    const stats = window.FS.utils.computeTextStats(window.FS.state.sessionText);
-    window.FS.state.wordsCount = stats.words;
+    window.FS.state.wordsCount = isSuccess
+        ? Math.max(0, window.FS.utils.countWords(window.FS.state.sessionText) - window.FS.state.sessionStartWords) : 0;
     window.FS.state.averageWpm = window.FS.state.timeElapsed > 0 ? Math.round((window.FS.state.wordsCount / window.FS.state.timeElapsed) * 60) : 0;
 
     window.FS.dom.resHeaderBox.className = 'results-header';
     if (isSuccess) {
         window.FS.dom.resHeaderBox.querySelector('.status-badge').className = 'status-badge success';
-        window.FS.dom.resHeaderBox.querySelector('.status-badge').innerHTML = `<i data-lucide="award"></i> Success`;
-        window.FS.dom.resTitle.innerText = 'Session Complete!';
-        window.FS.dom.resMotivation.innerText = 'Excellent work! You entered the flow state and kept writing.';
+        window.FS.dom.resHeaderBox.querySelector('.status-badge').innerHTML = `<i data-lucide="award"></i> Saved`;
+        window.FS.dom.resTitle.innerText = 'Session complete';
+        window.FS.dom.resMotivation.innerText = 'Your words are saved in the document.';
 
         document.getElementById('results-preview-box').classList.remove('hidden');
         window.FS.dom.resultsPreviewText.innerHTML = window.FS.state.sessionText || "(Blank Session)";
@@ -217,9 +288,9 @@ window.FS.editor.showSessionResults = function (isSuccess) {
         window.FS.dom.btnExport.removeAttribute('disabled');
     } else {
         window.FS.dom.resHeaderBox.querySelector('.status-badge').className = 'status-badge failed';
-        window.FS.dom.resHeaderBox.querySelector('.status-badge').innerHTML = `<i data-lucide="flame"></i> Text Lost`;
-        window.FS.dom.resTitle.innerText = 'Session Failed...';
-        window.FS.dom.resMotivation.innerText = 'Your hands stopped moving, and your words burned to ashes in Hardcore mode. Original draft restored.';
+        window.FS.dom.resHeaderBox.querySelector('.status-badge').innerHTML = `<i data-lucide="flame"></i> Hardcore`;
+        window.FS.dom.resTitle.innerText = 'Text burned';
+        window.FS.dom.resMotivation.innerText = 'You stopped typing for too long. The document is back to how it was before the session.';
 
         document.getElementById('results-preview-box').classList.add('hidden');
         window.FS.dom.resultsPreviewText.innerText = '';
@@ -227,7 +298,7 @@ window.FS.editor.showSessionResults = function (isSuccess) {
         window.FS.dom.btnCopyResult.setAttribute('disabled', 'true');
         window.FS.dom.btnExport.setAttribute('disabled', 'true');
     }
-    if (window.lucide) window.lucide.createIcons();
+    window.FS.ui.icons();
 
     const durationMinVal = Math.floor(window.FS.state.timeElapsed / 60);
     const durationSecVal = window.FS.state.timeElapsed % 60;
@@ -276,6 +347,10 @@ window.FS.editor.updateToolbarState = function() {
             }
         }
     });
+    const block = (document.queryCommandValue('formatBlock') || 'p').toUpperCase();
+    const format = document.getElementById('text-format-select');
+    if (window.FS.formats.active) format.value = window.FS.formats.currentElement();
+    else format.value = /^H[1-5]$/.test(block) ? block : 'P';
 };
 
 window.FS.editor.initColorMenus = function() {
@@ -379,6 +454,42 @@ window.FS.editor.initColorMenus = function() {
 
 window.FS.editor.initEditorEvents = function() {
     window.FS.editor.initColorMenus();
+    document.execCommand('defaultParagraphSeparator', false, 'p');
+
+    // Start an empty document inside a paragraph, so the first line is a real one.
+    window.FS.dom.editorTextarea.addEventListener('beforeinput', (e) => {
+        if (!e.target.hasChildNodes() && e.inputType.startsWith('insert')) document.execCommand('formatBlock', false, 'p');
+    });
+
+    const title = window.FS.dom.inputSessionTitle;
+    title.addEventListener('change', () => {
+        const doc = window.FS.storage.getDocument(window.FS.state.activeDocId);
+        if (!doc) return;
+        title.value = title.value.trim() || doc.title;
+        if (title.value !== doc.title) window.FS.sidebar.renameItem(doc.id, false, title.value);
+    });
+    title.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            window.FS.dom.editorTextarea.focus();
+        }
+    });
+
+    document.addEventListener('selectionchange', () => {
+        const inEditor = window.FS.dom.editorTextarea.contains(window.getSelection().anchorNode);
+        clearTimeout(window.FS.editor._selTimer);
+        window.FS.editor._selTimer = setTimeout(() => {
+            window.FS.editor.updateStatusBar();
+            if (inEditor) window.FS.editor.updateToolbarState();
+        }, 120);
+    });
+
+    const lineSpacing = document.getElementById('line-spacing-select');
+    lineSpacing.addEventListener('change', () => {
+        window.FS.settings.applyEditorPrefs();
+        window.FS.settings.saveAppSettings();
+        window.FS.dom.editorTextarea.focus();
+    });
 
     window.FS.dom.toolbarBtns.forEach(btn => {
         btn.addEventListener('mousedown', (e) => {
@@ -403,7 +514,8 @@ window.FS.editor.initEditorEvents = function() {
     const textFormatSelect = document.getElementById('text-format-select');
     if (textFormatSelect) {
         textFormatSelect.addEventListener('change', (e) => {
-            document.execCommand('formatBlock', false, e.target.value);
+            if (window.FS.formats.active) window.FS.formats.set(e.target.value);
+            else document.execCommand('formatBlock', false, e.target.value);
             window.FS.dom.editorTextarea.focus();
         });
     }
@@ -422,53 +534,50 @@ window.FS.editor.initEditorEvents = function() {
         });
     }
 
-    window.FS.dom.editorTextarea.addEventListener('keyup', () => {
-        window.FS.editor.updateToolbarState();
-    });
-    
-    window.FS.dom.editorTextarea.addEventListener('mouseup', () => {
-        window.FS.editor.updateToolbarState();
-    });
-
-    window.FS.dom.editorTextarea.addEventListener('input', () => {
+    window.FS.dom.editorTextarea.addEventListener('input', (e) => {
+        if (window.FS.find._replacing) return; // Replace all reports once, at the end
+        window.FS.formats.onInput(window.FS.dom.editorTextarea, e);
         window.FS.editor.autoSaveActiveDocument();
-        if (window.FS.editor.handleWordCountChange) {
-            window.FS.editor.handleWordCountChange();
-        }
+        window.FS.editor.handleWordCountChange();
+        window.FS.editor.centerCaret();
     });
 
-    window.FS.dom.editorTextarea.addEventListener('keydown', (e) => {
-        if (e.key === 'Tab') {
-            e.preventDefault();
-            document.execCommand('insertText', false, '\t');
-            
-            if (window.flowAudio && !e.repeat) {
-                window.flowAudio.playKeyClick(false);
-            }
-            
-            if (window.FS.state.sessionActive) {
-                window.FS.state.lastTypedTime = Date.now();
-                window.FS.state.lastKeystrokeTime = Date.now();
-                window.FS.editor.clearDangerAlerts();
-            }
-            return;
-        }
+    window.FS.dom.editorTextarea.addEventListener('keydown', window.FS.editor.handleTypingKey);
+};
 
-        if (window.flowAudio && !e.repeat) {
-            const isSpace = e.code === 'Space';
-            if (e.code === 'Enter') {
-                window.flowAudio.playBell();
-            } else {
-                window.flowAudio.playKeyClick(isSpace);
-            }
-        }
-
-        if (!window.FS.state.sessionActive) return;
+window.FS.editor.handleTypingKey = function(e) {
+    if (e.key === 'Tab') {
+        e.preventDefault();
+        const { formats } = window.FS;
+        if (formats.active && formats.active.script) formats.cycle(e.shiftKey);
+        else document.execCommand('insertText', false, '\t');
         
-        window.FS.state.lastTypedTime = Date.now();
-        window.FS.state.lastKeystrokeTime = Date.now();
-        window.FS.editor.clearDangerAlerts();
-    });
+        if (window.flowAudio && !e.repeat) {
+            window.flowAudio.playKeyClick(false);
+        }
+        
+        if (window.FS.state.sessionActive) {
+            window.FS.state.lastTypedTime = Date.now();
+            window.FS.state.lastKeystrokeTime = Date.now();
+            window.FS.editor.clearDangerAlerts();
+        }
+        return;
+    }
+
+    if (window.flowAudio && !e.repeat) {
+        const isSpace = e.code === 'Space';
+        if (e.code === 'Enter') {
+            window.flowAudio.playBell();
+        } else {
+            window.flowAudio.playKeyClick(isSpace);
+        }
+    }
+
+    if (!window.FS.state.sessionActive) return;
+    
+    window.FS.state.lastTypedTime = Date.now();
+    window.FS.state.lastKeystrokeTime = Date.now();
+    window.FS.editor.clearDangerAlerts();
 };
 
 window.FS.editor.initSessionSettingsUI = function() {
@@ -521,17 +630,36 @@ window.FS.editor.initSessionSettingsUI = function() {
 
     window.FS.dom.btnStartSession.addEventListener('click', window.FS.editor.startSession);
     window.FS.dom.btnCompleteSession.addEventListener('click', () => window.FS.editor.completeSession(true));
-    window.FS.dom.btnAbandonSession.addEventListener('click', () => {
-        if (confirm("Are you sure you want to give up? Your writing for this session will not be saved.")) {
-            window.FS.editor.completeSession(false);
-        }
+    window.FS.dom.btnAbandonSession.addEventListener('click', async () => {
+        const ok = await window.FS.ui.dialog({
+            title: 'Discard this session?',
+            body: 'The document goes back to how it was when you started.',
+            confirmLabel: 'Discard session', cancelLabel: 'Keep writing', danger: true
+        });
+        if (ok && window.FS.state.sessionActive) window.FS.editor.completeSession(false);
     });
 
     if (window.FS.dom.btnHome) {
         window.FS.dom.btnHome.addEventListener('click', () => {
             window.FS.ui.switchView('main');
-            document.getElementById('session-settings-section').style.display = 'block';
-            document.getElementById('btn-start-session').style.display = 'flex';
+            window.FS.editor.showSessionSetup(true);
+            window.FS.editor.updateStatusBar();
         });
     }
+    // Results screen: copy and export
+    const { btnCopyResult, btnExport, exportMenu } = window.FS.dom;
+    btnCopyResult.addEventListener('click', async () => {
+        await navigator.clipboard.writeText(window.FS.utils.toPlainText(window.FS.state.sessionText));
+        window.FS.ui.toast('Copied to clipboard.');
+    });
+    btnExport.addEventListener('click', () => exportMenu.classList.toggle('active'));
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('.dropdown-export')) exportMenu.classList.remove('active');
+    });
+    exportMenu.addEventListener('click', (e) => {
+        const item = e.target.closest('.dropdown-item');
+        if (!item) return;
+        exportMenu.classList.remove('active');
+        window.FS.editor.downloadCurrentDocument(item.id.replace('export-', ''));
+    });
 };

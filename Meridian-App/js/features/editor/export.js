@@ -94,204 +94,6 @@ const generateDocxBlob = (title, htmlContent) => {
 };
 
 
-window.FS.editor.downloadSessionText = function (format) {
-    if (!window.FS.state.sessionText) return;
-
-    const docs = window.FS.storage.getDocumentsFromStorage();
-    const doc = docs.find(d => d.id === window.FS.state.activeDocId);
-    const titleText = doc ? doc.title : 'untitled';
-
-    const safeTitle = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-    const filename = `${safeTitle || 'flow-writing'}.${format}`;
-
-    let blobContent = '';
-    let contentType = 'text/plain';
-
-    if (format === 'md') {
-        const dateStr = new Date().toISOString();
-        blobContent = `---
-title: "${titleText}"
-date: ${dateStr}
-words: ${window.FS.state.wordsCount}
-duration: ${window.FS.state.timeElapsed}s
-avg_wpm: ${window.FS.state.averageWpm}
-mode: ${window.FS.state.sessionMode}
----
-
-${window.FS.state.sessionText}
-`;
-        contentType = 'text/markdown';
-    } else if (format === 'txt') {
-        const plainText = window.FS.state.sessionText.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n\n').replace(/<[^>]*>?/gm, '').replace(/&nbsp;/g, ' ');
-        blobContent = plainText;
-        contentType = 'text/plain';
-    } else if (format === 'html') {
-        blobContent = `<!DOCTYPE html>
-<html>
-<head>
-    <meta charset="utf-8">
-    <title>${titleText}</title>
-    <style>
-        body { font-family: Georgia, serif; line-height: 1.6; max-width: 800px; margin: 50px auto; padding: 20px; color: #333; }
-        h1 { text-align: center; }
-        p { margin-bottom: 1.2em; text-indent: 2em; }
-        p:first-of-type { text-indent: 0; }
-    </style>
-</head>
-<body>
-    <h1>${titleText}</h1>
-    <div>${window.FS.state.sessionText}</div>
-</body>
-</html>`;
-        contentType = 'text/html';
-    } else if (format === 'rtf') {
-        let rtf = `{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\froman\\fcharset0 Georgia;}{\\f1\\fswiss\\fcharset0 Arial;}}\n`;
-        rtf += `\\paperw11906\\paperh16838\\margl1440\\margr1440\\margt1440\\margb1440\n`;
-        rtf += `\\ql\\f1\\fs36\\b ${titleText}\\b0\\par\\par\n`;
-        
-        let txt = window.FS.state.sessionText;
-        txt = txt.replace(/<b>/gi, '\\b ').replace(/<\/b>/gi, '\\b0 ');
-        txt = txt.replace(/<strong>/gi, '\\b ').replace(/<\/strong>/gi, '\\b0 ');
-        txt = txt.replace(/<i>/gi, '\\i ').replace(/<\/i>/gi, '\\i0 ');
-        txt = txt.replace(/<em>/gi, '\\i ').replace(/<\/em>/gi, '\\i0 ');
-        txt = txt.replace(/<p>/gi, '').replace(/<\/p>/gi, '\\par\\par ');
-        txt = txt.replace(/<br\s*\/?>/gi, '\\par ');
-        txt = txt.replace(/<[^>]*>?/gm, '').replace(/&nbsp;/g, ' ');
-        
-        rtf += txt + `}`;
-        blobContent = rtf;
-        contentType = 'application/rtf';
-    } else if (format === 'docx' || format === 'doc') {
-        if (typeof JSZip === 'undefined') {
-            alert("JSZip library failed to load. Please check your internet connection.");
-            return;
-        }
-        generateDocxBlob(titleText, window.FS.state.sessionText).then(function (blob) {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = filename;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            }, 100);
-        }).catch(err => {
-            console.error("DOCX export failed", err);
-            alert("Failed to export DOCX: " + err.message);
-        });
-        return;
-    } else if (format === 'pdf') {
-        const printContainer = document.getElementById('print-manuscript-container');
-        printContainer.innerHTML = `<h1>${titleText}</h1><div>${window.FS.state.sessionText}</div>`;
-        
-        if (window.FS.printCleanupTimeout) {
-            clearTimeout(window.FS.printCleanupTimeout);
-            window.FS.printCleanupTimeout = null;
-        }
-
-        if (window.electronAPI && window.electronAPI.printToPDF) {
-            setTimeout(async () => {
-                try {
-                    await window.electronAPI.printToPDF({ filename: filename });
-                } catch (err) {
-                    console.error('Direct PDF export failed:', err);
-                    alert('Failed to export PDF: ' + err.message);
-                } finally {
-                    printContainer.innerHTML = '';
-                }
-            }, 100);
-        } else {
-            window.print();
-            window.FS.printCleanupTimeout = setTimeout(() => {
-                printContainer.innerHTML = '';
-                window.FS.printCleanupTimeout = null;
-            }, 300000);
-        }
-        return;
-    } else if (format === 'epub') {
-        if (typeof JSZip === 'undefined') {
-            alert("JSZip library failed to load. Please check your internet connection.");
-            return;
-        }
-        
-        const zip = new JSZip();
-        zip.file("mimetype", "application/epub+zip", { compression: "STORE" });
-        
-        zip.folder("META-INF").file("container.xml", `<?xml version="1.0"?>
-<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
-    <rootfiles>
-        <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
-    </rootfiles>
-</container>`);
-
-        const oebps = zip.folder("OEBPS");
-        oebps.file("stylesheet.css", `body { font-family: Georgia, serif; padding: 5%; }
-h1 { text-align: center; font-size: 1.8em; margin-bottom: 1em; }
-p { margin-bottom: 0.8em; text-indent: 1.5em; line-height: 1.5; }`);
-
-        oebps.file("content.xhtml", `<?xml version="1.0" encoding="utf-8"?>
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml">
-<head>
-    <title>${escapeXml(titleText)}</title>
-    <link rel="stylesheet" href="stylesheet.css" type="text/css"/>
-</head>
-<body>
-    <h1>${escapeXml(titleText)}</h1>
-    ${cleanXhtml(window.FS.state.sessionText)}
-</body>
-</html>`);
-
-        oebps.file("toc.ncx", `<?xml version="1.0" encoding="UTF-8"?>
-<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
-    <head>
-        <meta name="dtb:uid" content="urn:uuid:flowstate-epub-${Date.now()}"/>
-    </head>
-    <docTitle><text>${escapeXml(titleText)}</text></docTitle>
-    <navMap>
-        <navPoint id="content" playOrder="1">
-            <navLabel><text>${escapeXml(titleText)}</text></navLabel>
-            <content src="content.xhtml"/>
-        </navPoint>
-    </navMap>
-</ncx>`);
-
-        oebps.file("content.opf", `<?xml version="1.0" encoding="UTF-8"?>
-<package xmlns="http://www.idpf.org/2007/opf" unique-identifier="BookID" version="2.0">
-    <metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf">
-        <dc:title>${escapeXml(titleText)}</dc:title>
-        <dc:identifier id="BookID">urn:uuid:flowstate-epub-${Date.now()}</dc:identifier>
-        <dc:language>en</dc:language>
-        <dc:creator opf:role="aut">FlowState Writer</dc:creator>
-    </metadata>
-    <manifest>
-        <item id="ncx" href="toc.ncx" media-type="application/x-dtbncx+xml"/>
-        <item id="css" href="stylesheet.css" media-type="text/css"/>
-        <item id="content" href="content.xhtml" media-type="application/xhtml+xml"/>
-    </manifest>
-    <spine toc="ncx">
-        <itemref idref="content"/>
-    </spine>
-</package>`);
-
-        zip.generateAsync({ type: "blob" }).then(function (blob) {
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = `${safeTitle || 'flow-writing'}.epub`;
-            document.body.appendChild(a);
-            a.click();
-            setTimeout(() => {
-                document.body.removeChild(a);
-                URL.revokeObjectURL(url);
-            }, 100);
-        });
-        return;
-    }
-};
-
 window.FS.editor.downloadCurrentDocument = function (format) {
     if (!window.FS.state.activeDocId) return;
 
@@ -300,10 +102,18 @@ window.FS.editor.downloadCurrentDocument = function (format) {
     if (!doc) return;
 
     const titleText = doc.title;
-    const contentText = window.FS.dom.editorTextarea.innerHTML || '';
+    window.FS.editor.syncFromManuscript();
+    const contentText = window.FS.utils.normalizeContent(window.FS.dom.editorTextarea.innerHTML);
 
     const safeTitle = titleText.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
     const filename = `${safeTitle || 'document'}.${format}`;
+
+    // Scripts, papers and verse keep their layout.
+    if (window.FS.formats.active) {
+        return window.FS.formats.compile(window.FS.formats.active, {
+            docs: [{ title: titleText, content: contentText }], format, title: titleText, filename
+        });
+    }
 
     let blobContent = '';
     let contentType = 'text/plain';
@@ -339,10 +149,10 @@ window.FS.editor.downloadCurrentDocument = function (format) {
     };
 
     if (format === 'md') {
-        blobContent = `# ${titleText}\n\n${contentText}`;
+        blobContent = `# ${titleText}\n\n${window.FS.utils.toMarkdown(contentText)}`;
         contentType = 'text/markdown';
     } else if (format === 'txt') {
-        blobContent = stripHtml(contentText);
+        blobContent = window.FS.utils.toMarkdown(contentText, true);
         contentType = 'text/plain';
     } else if (format === 'html') {
         blobContent = `<!DOCTYPE html>
@@ -372,7 +182,7 @@ window.FS.editor.downloadCurrentDocument = function (format) {
         contentType = 'application/rtf';
     } else if (format === 'docx' || format === 'doc') {
         if (typeof JSZip === 'undefined') {
-            alert("JSZip library failed to load. Please check your internet connection.");
+            window.FS.ui.toast('The export library did not load. Restart Meridian and try again.', { danger: true });
             return;
         }
         generateDocxBlob(titleText, contentText).then(function (blob) {
@@ -388,7 +198,7 @@ window.FS.editor.downloadCurrentDocument = function (format) {
             }, 100);
         }).catch(err => {
             console.error("DOCX export failed", err);
-            alert("Failed to export DOCX: " + err.message);
+            window.FS.ui.toast('Failed to export DOCX: ' + err.message, { danger: true });
         });
         return;
     } else if (format === 'pdf') {
@@ -406,7 +216,7 @@ window.FS.editor.downloadCurrentDocument = function (format) {
                     await window.electronAPI.printToPDF({ filename: filename });
                 } catch (err) {
                     console.error('Direct PDF export failed:', err);
-                    alert('Failed to export PDF: ' + err.message);
+                    window.FS.ui.toast('Failed to export PDF: ' + err.message, { danger: true });
                 } finally {
                     printContainer.innerHTML = '';
                 }
@@ -421,7 +231,7 @@ window.FS.editor.downloadCurrentDocument = function (format) {
         return;
     } else if (format === 'epub') {
         if (typeof JSZip === 'undefined') {
-            alert("JSZip library failed to load. Please check your internet connection.");
+            window.FS.ui.toast('The export library did not load. Restart Meridian and try again.', { danger: true });
             return;
         }
         
@@ -517,7 +327,7 @@ p { margin-bottom: 0.8em; text-indent: 1.5em; line-height: 1.5; }`);
 
 window.FS.editor.showDocumentStatistics = function() {
     if (!window.FS.state.activeDocId) {
-        alert("Please open a document first to view statistics.");
+        window.FS.ui.toast('Open a document first.');
         return;
     }
     
@@ -526,7 +336,8 @@ window.FS.editor.showDocumentStatistics = function() {
     if (!doc) return;
 
     const titleText = doc.title;
-    const contentText = window.FS.dom.editorTextarea.innerHTML || '';
+    window.FS.editor.syncFromManuscript();
+    const contentText = window.FS.utils.normalizeContent(window.FS.dom.editorTextarea.innerHTML);
     
     // Parse plaintext
     const plainText = contentText.replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]*>?/gm, '').replace(/&nbsp;/g, ' ');

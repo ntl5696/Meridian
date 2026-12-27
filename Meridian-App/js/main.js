@@ -57,5 +57,11 @@ window.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    if (window.lucide) window.lucide.createIcons();
+    document.getElementById('btn-show-root').addEventListener('click', () => window.FS.storage.reveal());
+    document.getElementById('btn-change-root').addEventListener('click', () => window.FS.storage.chooseRoot());
+
+    window.FS.inspector.init();
+    window.FS.find.init();
+    window.FS.palette.init();
+    window.FS.ui.icons();
 });

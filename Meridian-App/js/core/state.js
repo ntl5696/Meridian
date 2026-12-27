@@ -2,7 +2,10 @@ window.FS = {
     state: {
         currentView: 'home',
         currentTheme: localStorage.getItem('flowstate_theme') || 'light',
+        activeWorkspaceId: null,
         activeDocId: null,
+        mode: 'write',
+        scopeFolderId: null,
         sidebarCollapsed: false,
         setupSidebarHidden: localStorage.getItem('flowstate_setup_hidden') === 'true',
         searchQuery: '',
