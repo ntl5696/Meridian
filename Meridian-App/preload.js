@@ -5,6 +5,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setTheme: (theme) => ipcRenderer.send('set-theme', theme),
   printToPDF: (options) => ipcRenderer.invoke('print-to-pdf', options),
 
+  updates: {
+    version: () => ipcRenderer.invoke('app-version'),
+    check: () => ipcRenderer.invoke('update-check'),
+    open: () => ipcRenderer.invoke('update-open')
+  },
+
   // Project files. Everything answers { ok, value } or { ok: false, error }.
   store: {
     list: () => ipcRenderer.sendSync('store-list'),

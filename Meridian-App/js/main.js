@@ -63,5 +63,6 @@ window.addEventListener('DOMContentLoaded', () => {
     window.FS.inspector.init();
     window.FS.find.init();
     window.FS.palette.init();
+    window.FS.updates.init();
     window.FS.ui.icons();
 });

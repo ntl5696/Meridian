@@ -24,6 +24,7 @@ window.FS.palette = {
         ['theme-paper', 'Paper theme', 'book', ''],
         ['theme-dark', 'Dark theme', 'moon', ''],
         ['show-files', 'Show project files', 'folder-open', ''],
+        ['check-updates', 'Check for updates', 'sparkles', ''],
         ['close-project', 'All projects', 'library', '']
     ],
 

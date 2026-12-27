@@ -1,8 +1,9 @@
 name: Build & Release
 
-# Pushing a tag such as v1.1.0 builds both platforms, starts each packaged app as
-# a check, and publishes a release with the notes in .github/releases/<tag>.md.
-# Pushing a meridian-* branch, or running it by hand, builds and checks only.
+# Pushing a tag such as v1.1.0 runs the tests, builds both platforms and starts each
+# packaged app. If all of that passes, it publishes a release with the notes in
+# .github/releases/<tag>.md. Pushing a meridian-* branch, or running it by hand,
+# does everything except publish.
 on:
   push:
     tags:
@@ -20,6 +21,28 @@ defaults:
     working-directory: Meridian-App
 
 jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      TEST_OUTPUT: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Run the tests
+        timeout-minutes: 12
+        run: npm test
+      - name: Keep logs and screenshots of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-output
+          path: |
+            meridian-tests-*/**/*.txt
+            meridian-tests-*/**/*.png
+
   windows:
     runs-on: windows-latest
     steps:
@@ -73,7 +96,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [windows, mac]
+    needs: [test, windows, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write

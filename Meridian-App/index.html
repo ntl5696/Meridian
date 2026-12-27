@@ -80,6 +80,12 @@
                                 <input type="file" id="file-import-workspace" accept=".fsb" hidden>
                             </div>
                         </div>
+                        <p id="update-notice" class="update-notice" role="status" hidden>
+                            <i data-lucide="sparkles"></i>
+                            <span id="update-text"></span>
+                            <button id="btn-get-update" class="link-btn">Download</button>
+                            <button id="btn-hide-update" class="link-btn">Not now</button>
+                        </p>
                         <div id="workspaces-list" class="workspaces-list"></div>
                         <p class="home-storage">
                             <i data-lucide="hard-drive"></i>
@@ -618,6 +624,22 @@
                         </label>
                     </div>
                 </div>
+
+                <div class="settings-section">
+                    <h4>Updates</h4>
+                    <div class="settings-control">
+                        <label class="checkbox-label">
+                            <input type="checkbox" id="chk-updates" checked>
+                            <span>Tell me when a new version is out</span>
+                        </label>
+                    </div>
+                    <p class="update-row">
+                        <span id="app-version"></span>
+                        <button id="btn-check-updates" class="link-btn">Check now</button>
+                        <span id="update-status" role="status"></span>
+                    </p>
+                    <p class="update-note">Meridian asks GitHub for the newest version number once a day. Your writing is never sent.</p>
+                </div>
             </div>
             <div class="modal-footer">
                 <button class="primary-btn w-full" id="btn-save-settings">Done</button>
@@ -889,6 +911,7 @@
     <script src="js/services/audio.js"></script>
     <script src="js/services/ui.js"></script>
     <script src="js/services/settings.js"></script>
+    <script src="js/services/updates.js"></script>
     
     <!-- Features -->
     <script src="js/features/workspaces/workspaces.js"></script>

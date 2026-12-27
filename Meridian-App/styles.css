@@ -27,22 +27,22 @@
 .theme-light {
   color-scheme: light;
   --bg-page: #ffffff;
-  --bg-primary: #f5f6f6;
-  --bg-secondary: #ebedee;
+  --bg-primary: #f6f6f6;
+  --bg-secondary: #ececec;
   --bg-raised: #ffffff;
-  --border-color: #dde0e2;
-  --text-primary: #17191b;
-  --text-secondary: #4b5157;
-  --text-muted: #686f76;
-  --primary: #0d6b63;
-  --primary-hover: #0a544e;
-  --primary-glow: #dcebe9;
+  --border-color: #dedede;
+  --text-primary: #111111;
+  --text-secondary: #4a4a4a;
+  --text-muted: #6b6b6b;
+  --primary: #111111;
+  --primary-hover: #3a3a3a;
+  --primary-glow: #e4e4e4;
   --on-primary: #ffffff;
-  --accent: #0d6b63;
+  --accent: #111111;
   --danger: #b3302a;
-  --success: #2a7d46;
-  --warning: #e0b13a;
-  --overlay-glass: rgba(23, 25, 27, 0.35);
+  --success: #111111;
+  --warning: #9a9a9a;
+  --overlay-glass: rgba(0, 0, 0, 0.35);
 }
 
 .theme-paper {
@@ -55,35 +55,35 @@
   --text-primary: #2c261d;
   --text-secondary: #574d3e;
   --text-muted: #72664f;
-  --primary: #2d5f57;
-  --primary-hover: #224a44;
-  --primary-glow: #d9dfce;
+  --primary: #2c261d;
+  --primary-hover: #574d3e;
+  --primary-glow: #ddd1b8;
   --on-primary: #ffffff;
-  --accent: #2d5f57;
+  --accent: #2c261d;
   --danger: #a2342a;
-  --success: #446b2f;
-  --warning: #d6a53a;
+  --success: #2c261d;
+  --warning: #a8987a;
   --overlay-glass: rgba(44, 38, 29, 0.35);
 }
 
 .theme-dark {
   color-scheme: dark;
-  --bg-page: #17191b;
-  --bg-primary: #1e2123;
-  --bg-secondary: #2a2e31;
-  --bg-raised: #25292b;
-  --border-color: #34393c;
-  --text-primary: #e4e6e7;
-  --text-secondary: #afb5b9;
-  --text-muted: #8d959a;
-  --primary: #74c4b8;
-  --primary-hover: #93d6cc;
-  --primary-glow: #263d3a;
-  --on-primary: #10211f;
-  --accent: #74c4b8;
+  --bg-page: #121212;
+  --bg-primary: #1a1a1a;
+  --bg-secondary: #292929;
+  --bg-raised: #222222;
+  --border-color: #363636;
+  --text-primary: #ededed;
+  --text-secondary: #b4b4b4;
+  --text-muted: #939393;
+  --primary: #ffffff;
+  --primary-hover: #d6d6d6;
+  --primary-glow: #333333;
+  --on-primary: #111111;
+  --accent: #ffffff;
   --danger: #ef8279;
-  --success: #6dbb84;
-  --warning: #dcb556;
+  --success: #ffffff;
+  --warning: #9a9a9a;
   --overlay-glass: rgba(0, 0, 0, 0.55);
 }
 
@@ -180,12 +180,12 @@ body {
 
 .success-btn {
   background: var(--success);
-  color: #fff;
+  color: var(--on-primary);
   border: 1px solid transparent;
 }
 
 .success-btn:hover {
-  background: #0d9488;
+  background: var(--primary-hover);
 }
 
 .btn-lg {
@@ -473,7 +473,7 @@ body {
 }
 
 .mode-icon.danger-nudge {
-  color: #f59e0b;
+  color: var(--text-secondary);
 }
 
 .mode-icon.danger-hardcore {
@@ -481,8 +481,8 @@ body {
 }
 
 .mode-card.active .danger-nudge {
-  border-color: #f59e0b;
-  background: rgba(245, 158, 11, 0.1);
+  border-color: var(--primary);
+  background: var(--primary-glow);
 }
 
 .mode-card.active .danger-hardcore {
@@ -1028,7 +1028,7 @@ body {
 }
 
 .status-badge.success {
-  background: rgba(16, 185, 129, 0.12);
+  background: var(--primary-glow);
   color: var(--success);
   border: 1px solid var(--success);
 }
@@ -1562,7 +1562,6 @@ input[type="range"]::-webkit-slider-thumb:hover {
 .day-goal-met {
   background: var(--success);
   border-color: var(--success);
-  box-shadow: 0 0 8px rgba(16, 185, 129, 0.4);
 }
 
 .day-goal-met .day-number,
