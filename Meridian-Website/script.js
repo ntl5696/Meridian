@@ -41,6 +41,18 @@ tabs.forEach((tab, i) => {
     });
 });
 
+// Copy the site's address for a friend
+$('copy-link').addEventListener('click', async e => {
+    const button = e.currentTarget;
+    try {
+        await navigator.clipboard.writeText('https://trymeridianwriter.com');
+        button.textContent = 'Link copied';
+        setTimeout(() => { button.textContent = 'Copy the link'; }, 2500);
+    } catch (err) {
+        button.textContent = 'trymeridianwriter.com';
+    }
+});
+
 // The page you can type on. With Danger Mode on it behaves like the app:
 // five quiet seconds, then a five-second fade.
 const draft = $('draft'), page = $('page'), danger = $('danger');
