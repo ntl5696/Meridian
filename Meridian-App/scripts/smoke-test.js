@@ -54,6 +54,7 @@ const PORT = 9377;
         process.exit(0);
     } catch (e) {
         console.error('Smoke test failed:', e);
+        if (process.env.GITHUB_ACTIONS) console.log(`::error title=Smoke test::${String(e).split('\n')[0]}`);
         app.kill();
         process.exit(1);
     }

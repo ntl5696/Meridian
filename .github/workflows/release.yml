@@ -58,7 +58,7 @@ jobs:
           APP=release/mac-universal/Meridian.app
           lipo -archs "$APP/Contents/MacOS/Meridian"
           echo "::notice title=Minimum macOS::$(/usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' "$APP/Contents/Info.plist")"
-          codesign --verify --deep "$APP"
+          OUT=$(codesign --verify --deep --strict "$APP" 2>&1) || { echo "::error title=Signature::${OUT//$'\n'/ }"; exit 1; }
           node scripts/smoke-test.js "$APP/Contents/MacOS/Meridian"
       - name: Collect files
         run: |
